@@ -1,4 +1,6 @@
+
 from fastapi import FastAPI
+from app.routers import catalog
 
 app = FastAPI(
     title="Twiggy Genie",
@@ -6,12 +8,16 @@ app = FastAPI(
     version="1.0.0"
 )
 
+app.include_router(catalog.router)
+
+
 @app.get("/")
 def home():
     return {
         "message": "Welcome to Twiggy Genie!",
         "status": "running"
     }
+
 
 @app.get("/health")
 def health():
