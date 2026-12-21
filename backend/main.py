@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.routers import catalog, auth
+from app.routers import catalog, auth, eval
 
 app = FastAPI(
     title="Twiggy Genie",
@@ -9,6 +9,7 @@ app = FastAPI(
 
 app.include_router(catalog.router)
 app.include_router(auth.router)
+app.include_router(eval.router)
 
 
 @app.get("/")
