@@ -1,0 +1,54 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+
+DietType = Literal["veg", "jain", "eggetarian", "nonveg"]
+
+
+class SignupRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    email: str
+    password: str = Field(min_length=8, max_length=128)
+    city: str = Field(min_length=2, max_length=100)
+    address: str | None = None
+    diet: DietType = "veg"
+    allergens: list[str] = Field(default_factory=list)
+    default_budget: int = Field(default=500, ge=1, le=20000)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value):
+        value = value.strip().lower()
+
+        if "@" not in value or "." not in value.split("@")[-1]:
+            raise ValueError("Enter a valid email address")
+
+        return value
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value):
+        return value.strip().lower()
+
+
+class UserResponse(BaseModel):
+    id: str
+    name: str
+    email: str
+    city: str
+    address: str | None
+    diet: str
+    allergens: list[str]
+    default_budget: int
+    is_active: bool
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"

@@ -6,3 +6,5 @@ pydantic
 python-dotenv
 alembic
 pytest
+pwdlib[argon2]
+PyJWT
