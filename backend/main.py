@@ -33,6 +33,7 @@ app = FastAPI(
     title="Twiggy Genie",
     description="AI-powered food ordering platform",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.include_router(catalog.router)
