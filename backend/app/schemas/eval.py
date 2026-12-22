@@ -17,9 +17,12 @@ class EvalTokenRequest(BaseModel):
     @field_validator("diet", mode="before")
     @classmethod
     def clean_diet(cls, value):
+        if not isinstance(value, str):
+            return value
+
         return normalize_diet(value)
 
-    @field_validator("allergens", mode="before")
+    @field_validator("allergens")
     @classmethod
     def clean_allergens(cls, value):
         return normalize_allergens(value)

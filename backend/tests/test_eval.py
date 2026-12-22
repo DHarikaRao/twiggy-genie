@@ -1,3 +1,7 @@
+
+import pytest
+
+
 def test_evaluator_token_success(client):
     response = client.post(
         "/api/eval/token",
@@ -50,5 +54,40 @@ def test_evaluator_token_authenticates_user(client):
 
     assert profile.status_code == 200
     assert profile.json()["diet"] == "jain"
-    assert profile.json()["allergens"] == ["peanuts"]
+    assert profile.json()["allergens"] == ["peanut"]
     assert profile.json()["default_budget"] == 700
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "diet": None,
+            "allergens": [],
+            "city": "Hyderabad",
+            "budget": 500
+        },
+        {
+            "diet": "veg",
+            "allergens": [1],
+            "city": "Hyderabad",
+            "budget": 500
+        },
+        {
+            "diet": "veg",
+            "allergens": [],
+            "city": "Atlantis",
+            "budget": 500
+        },
+        {
+            "diet": "invalid-diet",
+            "allergens": [],
+            "city": "Hyderabad",
+            "budget": 500
+        }
+    ]
+)
+def test_evaluator_rejects_invalid_input(client, payload):
+    response = client.post("/api/eval/token", json=payload)
+
+    assert response.status_code == 422

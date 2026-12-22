@@ -1,3 +1,4 @@
+
 import pytest
 
 from fastapi.testclient import TestClient
@@ -17,6 +18,7 @@ def client(monkeypatch):
         "JWT_SECRET_KEY",
         "twiggy-genie-test-only-secret-key-for-ci-2026"
     )
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "true")
 
     engine = create_engine(
         "sqlite://",

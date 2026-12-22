@@ -1,3 +1,4 @@
+
 # Canonical values supported by the project.
 VALID_DIETS = {"veg", "jain", "eggetarian", "nonveg"}
 
@@ -12,23 +13,37 @@ DIET_ALIASES = {
     "eggitarian": "eggetarian",
 }
 
+# Supported cities and their canonical names.
 KNOWN_CITIES = {
     "bengaluru": "Bengaluru",
+    "bangalore": "Bengaluru",
     "chennai": "Chennai",
+    "madras": "Chennai",
     "delhi": "Delhi",
     "hyderabad": "Hyderabad",
     "mumbai": "Mumbai",
+    "bombay": "Mumbai",
     "pune": "Pune",
 }
 
-KNOWN_ALLERGENS = {
-    "dairy",
-    "egg",
-    "gluten",
-    "peanut",
-    "shellfish",
-    "soy",
-    "tree_nut",
+# Map common allergen synonyms to dataset labels.
+ALLERGEN_ALIASES = {
+    "peanuts": ["peanut"],
+    "groundnut": ["peanut"],
+    "groundnuts": ["peanut"],
+    "nut": ["peanut", "tree_nut"],
+    "nuts": ["peanut", "tree_nut"],
+    "treenut": ["tree_nut"],
+    "tree_nuts": ["tree_nut"],
+    "milk": ["dairy"],
+    "lactose": ["dairy"],
+    "eggs": ["egg"],
+    "wheat": ["gluten"],
+    "soya": ["soy"],
+    "prawn": ["shellfish"],
+    "prawns": ["shellfish"],
+    "shrimp": ["shellfish"],
+    "crab": ["shellfish"],
 }
 
 
@@ -44,21 +59,24 @@ def normalize_diet(value: str) -> str:
 
 
 def normalize_allergens(values: list[str]) -> list[str]:
-    """Normalize allergen labels without silently dropping unknown values."""
+    """Normalize allergen names and map synonyms to canonical labels."""
     normalized = set()
 
     for value in values:
-        allergen = value.strip().lower()
-        allergen = allergen.replace("-", "_").replace(" ", "_")
+        key = value.strip().lower()
+        key = key.replace("-", "_").replace(" ", "_")
 
-        if allergen:
-            normalized.add(allergen)
+        if key:
+            normalized.update(ALLERGEN_ALIASES.get(key, [key]))
 
     return sorted(normalized)
 
 
 def normalize_city(value: str) -> str:
-    """Use the dataset's canonical spelling for known cities."""
-    city = value.strip()
+    """Return the canonical name of a supported city."""
+    city = value.strip().lower()
 
-    return KNOWN_CITIES.get(city.lower(), city)
+    if city not in KNOWN_CITIES:
+        raise ValueError(f"Unsupported city: {value}")
+
+    return KNOWN_CITIES[city]
