@@ -12,7 +12,12 @@ from main import app
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setenv(
+        "JWT_SECRET_KEY",
+        "twiggy-genie-test-only-secret-key-for-ci-2026"
+    )
+
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
