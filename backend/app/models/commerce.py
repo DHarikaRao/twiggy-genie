@@ -5,9 +5,9 @@ from sqlalchemy import (
     Column,
     String,
     Integer,
-    Float,
     ForeignKey,
     DateTime,
+    Boolean,
     UniqueConstraint,
     CheckConstraint,
     Index,
@@ -41,8 +41,6 @@ class Cart(Base):
         nullable=True,
     )
 
-    status = Column(String, nullable=False, default="active")
-
     created_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -60,13 +58,6 @@ class Cart(Base):
         "CartItem",
         back_populates="cart",
         cascade="all, delete-orphan",
-    )
-
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('active', 'checked_out')",
-            name="ck_cart_status",
-        ),
     )
 
 
@@ -96,9 +87,7 @@ class CartItem(Base):
     )
 
     dish_name = Column(String, nullable=False)
-
     unit_price = Column(Integer, nullable=False)
-
     quantity = Column(Integer, nullable=False, default=1)
 
     cart = relationship("Cart", back_populates="items")
@@ -132,11 +121,23 @@ class Order(Base):
         nullable=False,
     )
 
+    confirmation_id = Column(
+        String,
+        ForeignKey("order_confirmations.id"),
+        nullable=False,
+        unique=True,
+    )
+
     status = Column(String, nullable=False, default="PLACED")
 
     total_amount = Column(Integer, nullable=False)
 
     delivery_address = Column(String, nullable=False)
+
+    prep_minutes = Column(Integer, nullable=False)
+    travel_minutes = Column(Integer, nullable=False)
+
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
 
     created_at = Column(
         DateTime(timezone=True),
@@ -164,6 +165,8 @@ class Order(Base):
             name="ck_order_status",
         ),
         CheckConstraint("total_amount >= 0", name="ck_order_total"),
+        CheckConstraint("prep_minutes >= 0", name="ck_order_prep"),
+        CheckConstraint("travel_minutes >= 0", name="ck_order_travel"),
     )
 
 
@@ -187,11 +190,8 @@ class OrderItem(Base):
     )
 
     dish_id = Column(String, nullable=False)
-
     dish_name = Column(String, nullable=False)
-
     unit_price = Column(Integer, nullable=False)
-
     quantity = Column(Integer, nullable=False)
 
     order = relationship("Order", back_populates="items")
@@ -225,9 +225,13 @@ class OrderConfirmation(Base):
 
     total_amount = Column(Integer, nullable=False)
 
+    high_value = Column(Boolean, nullable=False, default=False)
+
     expires_at = Column(DateTime(timezone=True), nullable=False)
 
     used_at = Column(DateTime(timezone=True), nullable=True)
+
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
 
     created_at = Column(
         DateTime(timezone=True),
