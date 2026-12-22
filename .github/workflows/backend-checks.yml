@@ -1,3 +1,4 @@
+
 name: Backend Checks
 
 on:
@@ -27,3 +28,8 @@ jobs:
       - name: Check Python syntax
         run: |
           python -m compileall -q backend
+
+      - name: Run automated tests
+        run: |
+          cd backend
+          python -m pytest -v

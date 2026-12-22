@@ -1,0 +1,76 @@
+def test_signup_success(client):
+    response = client.post(
+        "/api/auth/signup",
+        json={
+            "name": "Harika Test",
+            "email": "HARIKA@GMAIL.COM",
+            "password": "TestPass123!",
+            "city": "hyderabad",
+            "diet": "vegetarian",
+            "allergens": ["Peanut", "dairy"]
+        }
+    )
+
+    assert response.status_code == 200
+    assert "access_token" in response.json()
+
+
+def test_signup_duplicate_email(client):
+    payload = {
+        "name": "Test User",
+        "email": "test@gmail.com",
+        "password": "TestPass123!",
+        "city": "Hyderabad"
+    }
+
+    first = client.post("/api/auth/signup", json=payload)
+    second = client.post("/api/auth/signup", json=payload)
+
+    assert first.status_code == 200
+    assert second.status_code == 409
+
+
+def test_login_success(client):
+    signup = client.post(
+        "/api/auth/signup",
+        json={
+            "name": "Login User",
+            "email": "login@gmail.com",
+            "password": "TestPass123!",
+            "city": "Hyderabad"
+        }
+    )
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "LOGIN@GMAIL.COM",
+            "password": "TestPass123!"
+        }
+    )
+
+    assert signup.status_code == 200
+    assert login.status_code == 200
+    assert "access_token" in login.json()
+
+
+def test_get_current_profile(client):
+    signup = client.post(
+        "/api/auth/signup",
+        json={
+            "name": "Profile User",
+            "email": "profile@gmail.com",
+            "password": "TestPass123!",
+            "city": "Hyderabad"
+        }
+    )
+
+    token = signup.json()["access_token"]
+
+    response = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "profile@gmail.com"

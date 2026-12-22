@@ -2,6 +2,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.services.profile_normalizer import (
+    normalize_diet,
+    normalize_allergens,
+    normalize_city,
+)
+
 
 DietType = Literal["veg", "jain", "eggetarian", "nonveg"]
 
@@ -25,6 +31,21 @@ class SignupRequest(BaseModel):
             raise ValueError("Enter a valid email address")
 
         return value
+
+    @field_validator("diet", mode="before")
+    @classmethod
+    def clean_diet(cls, value):
+        return normalize_diet(value)
+
+    @field_validator("allergens", mode="before")
+    @classmethod
+    def clean_allergens(cls, value):
+        return normalize_allergens(value)
+
+    @field_validator("city")
+    @classmethod
+    def clean_city(cls, value):
+        return normalize_city(value)
 
 
 class LoginRequest(BaseModel):

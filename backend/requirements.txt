@@ -8,3 +8,4 @@ alembic
 pytest
 pwdlib[argon2]
 PyJWT
+httpx
