@@ -8,26 +8,17 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.auth.dependencies import get_db
-from app.models import User, Restaurant, Dish
 from main import app
 
 
 @pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setenv(
-        "JWT_SECRET_KEY",
-        "twiggy-genie-test-only-secret-key-for-ci-2026",
-    )
-
-    monkeypatch.setenv("SEED_ON_STARTUP", "0")
-
+def test_session_factory():
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
 
-    # Enable foreign-key enforcement for the test database too.
     @event.listens_for(engine, "connect")
     def enable_sqlite_foreign_keys(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
@@ -42,8 +33,31 @@ def client(monkeypatch):
 
     Base.metadata.create_all(bind=engine)
 
+    yield TestingSessionLocal
+
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def db_session(test_session_factory):
+    db = test_session_factory()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@pytest.fixture
+def client(monkeypatch, test_session_factory):
+    monkeypatch.setenv(
+        "JWT_SECRET_KEY",
+        "twiggy-genie-test-only-secret-key-for-ci-2026",
+    )
+    monkeypatch.setenv("SEED_ON_STARTUP", "0")
+
     def override_get_db():
-        db = TestingSessionLocal()
+        db = test_session_factory()
         try:
             yield db
         finally:
@@ -51,9 +65,8 @@ def client(monkeypatch):
 
     app.dependency_overrides[get_db] = override_get_db
 
-    with TestClient(app) as test_client:
-        yield test_client
-
-    app.dependency_overrides.clear()
-    Base.metadata.drop_all(bind=engine)
-    engine.dispose()
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
