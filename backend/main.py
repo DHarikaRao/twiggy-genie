@@ -1,4 +1,3 @@
-
 import os
 from contextlib import asynccontextmanager
 
@@ -6,7 +5,7 @@ from fastapi import FastAPI
 
 from app.database import Base, engine, SessionLocal
 from app.models import User, Restaurant, Dish
-from app.routers import catalog, auth, eval
+from app.routers import catalog, auth, eval, cart
 from seed_database import seed_database
 
 
@@ -39,6 +38,7 @@ app = FastAPI(
 app.include_router(catalog.router)
 app.include_router(auth.router)
 app.include_router(eval.router)
+app.include_router(cart.router)
 
 
 @app.get("/")
