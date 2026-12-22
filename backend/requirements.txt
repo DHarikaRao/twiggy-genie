@@ -9,3 +9,4 @@ pytest
 pwdlib[argon2]
 PyJWT
 httpx
+mcp>=1.30,<2

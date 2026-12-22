@@ -1,3 +1,4 @@
+
 import os
 from contextlib import asynccontextmanager
 
@@ -5,8 +6,13 @@ from fastapi import FastAPI
 
 from app.database import Base, engine, SessionLocal
 from app.models import User, Restaurant, Dish
-from app.routers import catalog, auth, eval, cart
+from app.routers import catalog, auth, eval, cart, orders
+from app.mcp.server import mcp
+from app.mcp.gateway import MCPGateway
 from seed_database import seed_database
+
+
+mcp_gateway = MCPGateway(mcp)
 
 
 @asynccontextmanager
@@ -25,20 +31,28 @@ async def lifespan(app: FastAPI):
         finally:
             db.close()
 
-    yield
+    await mcp_gateway.startup()
+
+    try:
+        yield
+    finally:
+        await mcp_gateway.shutdown()
 
 
 app = FastAPI(
     title="Twiggy Genie",
-    description="AI-powered food ordering platform",
+    description="AI-powered food ordering platform with MCP support",
     version="1.0.0",
     lifespan=lifespan,
 )
 
+
+# Existing REST API routes
 app.include_router(catalog.router)
 app.include_router(auth.router)
 app.include_router(eval.router)
 app.include_router(cart.router)
+app.include_router(orders.router)
 
 
 @app.get("/")
@@ -51,4 +65,11 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy",
+        "service": "Twiggy Genie",
+    }
+
+
+# Mount MCP last so existing REST endpoints remain accessible.
+app.mount("/", mcp_gateway)
