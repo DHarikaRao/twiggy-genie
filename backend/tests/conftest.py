@@ -16,20 +16,21 @@ from main import app
 def client(monkeypatch):
     monkeypatch.setenv(
         "JWT_SECRET_KEY",
-        "twiggy-genie-test-only-secret-key-for-ci-2026"
+        "twiggy-genie-test-only-secret-key-for-ci-2026",
     )
-    monkeypatch.setenv("PYTEST_CURRENT_TEST", "true")
+
+    monkeypatch.setenv("SEED_ON_STARTUP", "0")
 
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool
+        poolclass=StaticPool,
     )
 
     TestingSessionLocal = sessionmaker(
         autocommit=False,
         autoflush=False,
-        bind=engine
+        bind=engine,
     )
 
     Base.metadata.create_all(bind=engine)

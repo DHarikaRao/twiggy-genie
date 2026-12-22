@@ -12,13 +12,10 @@ from seed_database import seed_database
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Create database tables when the application starts.
     Base.metadata.create_all(bind=engine)
 
-    # Skip automatic dataset seeding during automated tests.
-    if os.getenv("PYTEST_CURRENT_TEST") is None:
+    if os.getenv("SEED_ON_STARTUP", "1") == "1":
         db = SessionLocal()
-
         try:
             result = seed_database(db)
             print(
@@ -36,7 +33,6 @@ app = FastAPI(
     title="Twiggy Genie",
     description="AI-powered food ordering platform",
     version="1.0.0",
-    lifespan=lifespan
 )
 
 app.include_router(catalog.router)
@@ -48,7 +44,7 @@ app.include_router(eval.router)
 def home():
     return {
         "message": "Welcome to Twiggy Genie!",
-        "status": "running"
+        "status": "running",
     }
 
 

@@ -1,6 +1,15 @@
+
 import uuid
 
-from sqlalchemy import Column, String, Integer, Boolean, JSON, DateTime
+from sqlalchemy import (
+    Column,
+    String,
+    Integer,
+    Boolean,
+    JSON,
+    DateTime,
+    Float,
+)
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -12,7 +21,7 @@ class User(Base):
     id = Column(
         String,
         primary_key=True,
-        default=lambda: str(uuid.uuid4())
+        default=lambda: str(uuid.uuid4()),
     )
 
     name = Column(String, nullable=False)
@@ -21,7 +30,7 @@ class User(Base):
         String,
         unique=True,
         index=True,
-        nullable=False
+        nullable=False,
     )
 
     hashed_password = Column(String, nullable=False)
@@ -29,6 +38,10 @@ class User(Base):
     city = Column(String, nullable=False)
 
     address = Column(String, nullable=True)
+
+    # Optional geographic coordinates for delivery ETA
+    lat = Column(Float, nullable=True)
+    lng = Column(Float, nullable=True)
 
     diet = Column(String, default="veg", nullable=False)
 
@@ -40,5 +53,5 @@ class User(Base):
 
     created_at = Column(
         DateTime(timezone=True),
-        server_default=func.now()
+        server_default=func.now(),
     )

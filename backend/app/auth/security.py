@@ -1,3 +1,4 @@
+
 import os
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -40,22 +41,26 @@ def get_jwt_secret() -> str:
     return secret
 
 
-def create_access_token(user_id: str) -> str:
-    """Create a signed access token for an authenticated user."""
+def create_access_token(
+    user_id: str,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create a signed access token with a configurable expiry."""
 
-    expires_at = datetime.now(timezone.utc) + timedelta(
-        minutes=ACCESS_TOKEN_EXPIRE_MINUTES
-    )
+    if expires_delta is None:
+        expires_delta = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+
+    expires_at = datetime.now(timezone.utc) + expires_delta
 
     payload = {
         "sub": user_id,
-        "exp": expires_at
+        "exp": expires_at,
     }
 
     return jwt.encode(
         payload,
         get_jwt_secret(),
-        algorithm=JWT_ALGORITHM
+        algorithm=JWT_ALGORITHM,
     )
 
 
@@ -65,5 +70,5 @@ def decode_access_token(token: str) -> dict:
     return jwt.decode(
         token,
         get_jwt_secret(),
-        algorithms=[JWT_ALGORITHM]
+        algorithms=[JWT_ALGORITHM],
     )

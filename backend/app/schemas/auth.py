@@ -19,6 +19,10 @@ class SignupRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     city: str = Field(min_length=2, max_length=100)
     address: str | None = None
+
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
     diet: DietType = "veg"
     allergens: list[str] = Field(default_factory=list)
     default_budget: int = Field(default=500, ge=1, le=20000)
@@ -68,6 +72,8 @@ class UserResponse(BaseModel):
     email: str
     city: str
     address: str | None
+    lat: float | None
+    lng: float | None
     diet: str
     allergens: list[str]
     default_budget: int

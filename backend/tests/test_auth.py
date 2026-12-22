@@ -1,3 +1,7 @@
+
+import pytest
+
+
 def test_signup_success(client):
     response = client.post(
         "/api/auth/signup",
@@ -7,8 +11,8 @@ def test_signup_success(client):
             "password": "TestPass123!",
             "city": "hyderabad",
             "diet": "vegetarian",
-            "allergens": ["Peanut", "dairy"]
-        }
+            "allergens": ["Peanut", "dairy"],
+        },
     )
 
     assert response.status_code == 200
@@ -20,7 +24,7 @@ def test_signup_duplicate_email(client):
         "name": "Test User",
         "email": "test@gmail.com",
         "password": "TestPass123!",
-        "city": "Hyderabad"
+        "city": "Hyderabad",
     }
 
     first = client.post("/api/auth/signup", json=payload)
@@ -37,16 +41,16 @@ def test_login_success(client):
             "name": "Login User",
             "email": "login@gmail.com",
             "password": "TestPass123!",
-            "city": "Hyderabad"
-        }
+            "city": "Hyderabad",
+        },
     )
 
     login = client.post(
         "/api/auth/login",
         json={
             "email": "LOGIN@GMAIL.COM",
-            "password": "TestPass123!"
-        }
+            "password": "TestPass123!",
+        },
     )
 
     assert signup.status_code == 200
@@ -61,16 +65,68 @@ def test_get_current_profile(client):
             "name": "Profile User",
             "email": "profile@gmail.com",
             "password": "TestPass123!",
-            "city": "Hyderabad"
-        }
+            "city": "Hyderabad",
+        },
     )
 
     token = signup.json()["access_token"]
 
     response = client.get(
         "/api/auth/me",
-        headers={"Authorization": f"Bearer {token}"}
+        headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 200
     assert response.json()["email"] == "profile@gmail.com"
+    assert response.json()["lat"] is None
+    assert response.json()["lng"] is None
+
+
+def test_signup_with_coordinates(client):
+    signup = client.post(
+        "/api/auth/signup",
+        json={
+            "name": "Location User",
+            "email": "location@gmail.com",
+            "password": "TestPass123!",
+            "city": "Hyderabad",
+            "lat": 17.3850,
+            "lng": 78.4867,
+        },
+    )
+
+    assert signup.status_code == 200
+
+    token = signup.json()["access_token"]
+
+    profile = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert profile.status_code == 200
+    assert profile.json()["lat"] == 17.3850
+    assert profile.json()["lng"] == 78.4867
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("lat", 91),
+        ("lat", -91),
+        ("lng", 181),
+        ("lng", -181),
+    ],
+)
+def test_signup_rejects_invalid_coordinates(client, field, value):
+    payload = {
+        "name": "Invalid Location",
+        "email": f"invalid_{field}_{value}@gmail.com",
+        "password": "TestPass123!",
+        "city": "Hyderabad",
+        field: value,
+    }
+
+    response = client.post("/api/auth/signup", json=payload)
+
+    assert response.status_code == 422
