@@ -1,12 +1,13 @@
 
-import math
-
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_db, get_optional_current_user
+from app.guardrails import check_dish
 from app.models import Restaurant, Dish, User
+from app.services.profile_normalizer import normalize_city
+from app.services.delivery_estimator import calculate_delivery_eta
 
 
 router = APIRouter(
@@ -14,57 +15,16 @@ router = APIRouter(
     tags=["Restaurant Catalog"],
 )
 
-ROAD_DISTANCE_FACTOR = 1.3
-AVERAGE_SPEED_KMPH = 20
-
-
-def calculate_distance_km(lat1, lng1, lat2, lng2):
-    """Calculate approximate straight-line distance using Haversine."""
-    radius_km = 6371
-
-    lat1, lng1, lat2, lng2 = map(
-        math.radians,
-        [lat1, lng1, lat2, lng2],
-    )
-
-    delta_lat = lat2 - lat1
-    delta_lng = lng2 - lng1
-
-    a = (
-        math.sin(delta_lat / 2) ** 2
-        + math.cos(lat1)
-        * math.cos(lat2)
-        * math.sin(delta_lng / 2) ** 2
-    )
-
-    # Protect against floating-point rounding errors.
-    a = max(0.0, min(1.0, a))
-
-    return 2 * radius_km * math.asin(math.sqrt(a))
-
-
-def calculate_travel_minutes(user_lat, user_lng, restaurant):
-    """Estimate travel time using approximate road distance and speed."""
-    distance = calculate_distance_km(
-        user_lat,
-        user_lng,
-        restaurant.lat,
-        restaurant.lng,
-    )
-
-    road_distance = distance * ROAD_DISTANCE_FACTOR
-
-    return math.ceil(
-        road_distance / AVERAGE_SPEED_KMPH * 60
-    )
-
 
 @router.get("/restaurants")
 def search_restaurants(
     city: str | None = None,
     cuisine: str | None = None,
+    q: str | None = None,
     min_rating: float | None = Query(default=None, ge=0, le=5),
+    min_spice: int | None = Query(default=None, ge=0, le=5),
     is_open: bool | None = None,
+    include_closed: bool = False,
     veg_only: bool = False,
     max_price: int | None = Query(default=None, ge=0),
     max_eta: int | None = Query(default=None, ge=1),
@@ -73,56 +33,100 @@ def search_restaurants(
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_current_user),
 ):
-    # An explicitly supplied city takes priority over the saved city.
+    # Resolve the requested city or the user's saved city.
     selected_city = city.strip() if city and city.strip() else None
 
     if selected_city is None and current_user:
         selected_city = current_user.city
 
+    if selected_city:
+        try:
+            selected_city = normalize_city(selected_city)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=str(exc),
+            ) from exc
+
+    search_term = q.strip() if q and q.strip() else None
+    cuisine_term = cuisine.strip() if cuisine and cuisine.strip() else None
+
     query = db.query(Restaurant)
 
     if selected_city:
         query = query.filter(
-            Restaurant.city.ilike(f"%{selected_city}%")
+            Restaurant.city == selected_city
         )
 
-    if cuisine:
+    if cuisine_term:
         query = query.filter(
-            Restaurant.cuisine.ilike(f"%{cuisine.strip()}%")
+            Restaurant.cuisine.ilike(f"%{cuisine_term}%")
         )
 
     if min_rating is not None:
-        query = query.filter(Restaurant.rating >= min_rating)
+        query = query.filter(
+            Restaurant.rating >= min_rating
+        )
 
+    # Explicit is_open takes priority over include_closed.
     if is_open is not None:
-        query = query.filter(Restaurant.is_open == is_open)
+        query = query.filter(
+            Restaurant.is_open == is_open
+        )
+    elif not include_closed:
+        query = query.filter(
+            Restaurant.is_open.is_(True)
+        )
 
-    # Apply all dish filters to the same dish.
-    dish_query = db.query(Dish.id).filter(
+    # Build one correlated dish query so all dish filters
+    # must match the same dish.
+    dish_filter = db.query(Dish.id).filter(
         Dish.restaurant_id == Restaurant.id
     )
 
     if veg_only:
-        dish_query = dish_query.filter(Dish.veg_type == "veg")
+        dish_filter = dish_filter.filter(
+            Dish.veg_type == "veg"
+        )
 
     if max_price is not None:
-        dish_query = dish_query.filter(Dish.price <= max_price)
+        dish_filter = dish_filter.filter(
+            Dish.price <= max_price
+        )
 
-    if veg_only or max_price is not None:
-        query = query.filter(dish_query.exists())
+    if min_spice is not None:
+        dish_filter = dish_filter.filter(
+            Dish.spice_level >= min_spice
+        )
 
-    # Use restaurant ID as a tie-breaker for stable ordering.
+    # q can match either restaurant cuisine or a dish name.
+    if search_term:
+        dish_name_filter = dish_filter.filter(
+            Dish.name.ilike(f"%{search_term}%")
+        )
+
+        query = query.filter(
+            or_(
+                Restaurant.cuisine.ilike(
+                    f"%{search_term}%"
+                ),
+                dish_name_filter.exists(),
+            )
+        )
+    elif veg_only or max_price is not None or min_spice is not None:
+        query = query.filter(
+            dish_filter.exists()
+        )
+
     restaurants = query.order_by(
         Restaurant.rating.desc(),
         Restaurant.id.asc(),
     ).all()
 
-    # Use saved coordinates when available.
+    # Resolve the delivery origin.
     user_lat = current_user.lat if current_user else None
     user_lng = current_user.lng if current_user else None
 
-    # Otherwise estimate the user's location using the selected
-    # city's average restaurant coordinates.
     if max_eta is not None and not (
         user_lat is not None and user_lng is not None
     ):
@@ -139,10 +143,14 @@ def search_restaurants(
             func.avg(Restaurant.lat),
             func.avg(Restaurant.lng),
         ).filter(
-            Restaurant.city.ilike(f"%{selected_city}%")
+            Restaurant.city == selected_city
         ).first()
 
-        if not city_coordinates or city_coordinates[0] is None:
+        if (
+            not city_coordinates
+            or city_coordinates[0] is None
+            or city_coordinates[1] is None
+        ):
             raise HTTPException(
                 status_code=422,
                 detail="Cannot estimate delivery time for this city",
@@ -150,23 +158,38 @@ def search_restaurants(
 
         user_lat, user_lng = city_coordinates
 
-    # Fetch matching dishes in one query to avoid N+1 queries.
-    restaurant_ids = [restaurant.id for restaurant in restaurants]
+    # Fetch eligible dishes in one query.
+    restaurant_ids = [
+        restaurant.id
+        for restaurant in restaurants
+    ]
 
     matching_dishes = []
 
     if restaurant_ids:
-        dish_query = db.query(Dish).filter(
+        matching_query = db.query(Dish).filter(
             Dish.restaurant_id.in_(restaurant_ids)
         )
 
         if veg_only:
-            dish_query = dish_query.filter(Dish.veg_type == "veg")
+            matching_query = matching_query.filter(
+                Dish.veg_type == "veg"
+            )
 
         if max_price is not None:
-            dish_query = dish_query.filter(Dish.price <= max_price)
+            matching_query = matching_query.filter(
+                Dish.price <= max_price
+            )
 
-        matching_dishes = dish_query.all()
+        if min_spice is not None:
+            matching_query = matching_query.filter(
+                Dish.spice_level >= min_spice
+            )
+
+        matching_dishes = matching_query.order_by(
+            Dish.name.asc(),
+            Dish.id.asc(),
+        ).all()
 
     dishes_by_restaurant = {}
 
@@ -179,25 +202,78 @@ def search_restaurants(
     results = []
 
     for restaurant in restaurants:
-        dishes = dishes_by_restaurant.get(restaurant.id, [])
+        candidate_dishes = dishes_by_restaurant.get(
+            restaurant.id,
+            [],
+        )
+
+        # If q matches cuisine, show eligible dishes from that
+        # restaurant. Otherwise, restrict dishes to the name match.
+        if search_term:
+            cuisine_matches = (
+                search_term.casefold()
+                in (restaurant.cuisine or "").casefold()
+            )
+
+            if not cuisine_matches:
+                candidate_dishes = [
+                    dish
+                    for dish in candidate_dishes
+                    if search_term.casefold()
+                    in (dish.name or "").casefold()
+                ]
+
+        # Apply profile guardrails to authenticated users.
+        if current_user:
+            safe_dishes = [
+                dish
+                for dish in candidate_dishes
+                if not check_dish(
+                    current_user,
+                    dish,
+                    restaurant,
+                )
+            ]
+        else:
+            safe_dishes = candidate_dishes
+
+        # Never recommend a restaurant without a safe matching dish
+        # to an authenticated user.
+        if current_user and not safe_dishes:
+            continue
 
         estimated_eta = None
+        dish_results = []
 
-        if (
-            user_lat is not None
-            and user_lng is not None
-            and dishes
-        ):
-            travel_minutes = calculate_travel_minutes(
-                user_lat,
-                user_lng,
-                restaurant,
-            )
+        for dish in safe_dishes:
+            dish_eta = None
 
-            estimated_eta = min(
-                (dish.prep_minutes or 0) + travel_minutes
-                for dish in dishes
-            )
+            if user_lat is not None and user_lng is not None:
+                dish_eta = calculate_delivery_eta(
+                    user_lat,
+                    user_lng,
+                    restaurant,
+                    dish,
+                )
+
+            if dish_eta is not None:
+                if estimated_eta is None:
+                    estimated_eta = dish_eta
+                else:
+                    estimated_eta = min(
+                        estimated_eta,
+                        dish_eta,
+                    )
+
+            dish_results.append({
+                "id": dish.id,
+                "name": dish.name,
+                "veg_type": dish.veg_type,
+                "spice_level": dish.spice_level,
+                "price": dish.price,
+                "prep_minutes": dish.prep_minutes,
+                "estimated_eta_minutes": dish_eta,
+            })
 
         if max_eta is not None:
             if estimated_eta is None or estimated_eta > max_eta:
@@ -212,6 +288,7 @@ def search_restaurants(
             "is_open": restaurant.is_open,
             "price_band": restaurant.price_band,
             "estimated_eta_minutes": estimated_eta,
+            "dishes": dish_results[:5],
         })
 
     total_count = len(results)
@@ -230,6 +307,7 @@ def search_restaurants(
 def get_menu(
     restaurant_id: str,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
 ):
     restaurant = db.query(Restaurant).filter(
         Restaurant.id == restaurant_id
@@ -243,7 +321,37 @@ def get_menu(
 
     dishes = db.query(Dish).filter(
         Dish.restaurant_id == restaurant_id
-    ).order_by(Dish.name).all()
+    ).order_by(
+        Dish.name.asc(),
+        Dish.id.asc(),
+    ).all()
+
+    menu = []
+
+    for dish in dishes:
+        safety_reasons = (
+            check_dish(current_user, dish, restaurant)
+            if current_user
+            else None
+        )
+
+        menu.append({
+            "id": dish.id,
+            "name": dish.name,
+            "veg_type": dish.veg_type,
+            "jain_friendly": dish.jain_friendly,
+            "spice_level": dish.spice_level,
+            "allergens": dish.allergens,
+            "price": dish.price,
+            "prep_minutes": dish.prep_minutes,
+            "rating": dish.rating,
+            "safe": (
+                not safety_reasons
+                if safety_reasons is not None
+                else None
+            ),
+            "safety_reasons": safety_reasons,
+        })
 
     return {
         "restaurant": {
@@ -255,18 +363,5 @@ def get_menu(
             "is_open": restaurant.is_open,
         },
         "dish_count": len(dishes),
-        "menu": [
-            {
-                "id": dish.id,
-                "name": dish.name,
-                "veg_type": dish.veg_type,
-                "jain_friendly": dish.jain_friendly,
-                "spice_level": dish.spice_level,
-                "allergens": dish.allergens,
-                "price": dish.price,
-                "prep_minutes": dish.prep_minutes,
-                "rating": dish.rating,
-            }
-            for dish in dishes
-        ],
+        "menu": menu,
     }
