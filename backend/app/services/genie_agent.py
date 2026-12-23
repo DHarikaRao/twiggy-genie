@@ -1,4 +1,5 @@
 
+import asyncio
 import copy
 import json
 import os
@@ -31,6 +32,7 @@ MCP_URL = os.getenv(
 
 MAX_TOOL_CALLS = 6
 MAX_MODEL_TURNS = 8
+GEMINI_MAX_ATTEMPTS = 3
 
 CACHEABLE_TOOLS = {
     "search_restaurants",
@@ -41,6 +43,14 @@ CACHEABLE_TOOLS = {
 BLOCKED_TOOLS = {
     "place_order",
     "cancel_order",
+}
+
+TRANSIENT_GEMINI_ERRORS = {
+    429,
+    500,
+    502,
+    503,
+    504,
 }
 
 
@@ -174,6 +184,63 @@ def _is_tool_error(output: Any) -> bool:
     )
 
 
+def _is_transient_gemini_error(error: Exception) -> bool:
+    """Identify Gemini errors that may succeed on retry."""
+
+    status_code = (
+        getattr(error, "code", None)
+        or getattr(error, "status_code", None)
+    )
+
+    try:
+        if int(status_code) in TRANSIENT_GEMINI_ERRORS:
+            return True
+    except (TypeError, ValueError):
+        pass
+
+    error_text = str(error).casefold()
+
+    return any(
+        str(code) in error_text
+        for code in TRANSIENT_GEMINI_ERRORS
+    )
+
+
+async def _generate_gemini_response(
+    client: Any,
+    conversation: list,
+    gemini_tool: types.Tool,
+) -> Any:
+    """Generate a response with retries for temporary Gemini failures."""
+
+    for attempt in range(GEMINI_MAX_ATTEMPTS):
+        try:
+            return await client.aio.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=conversation,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_INSTRUCTION,
+                    tools=[gemini_tool],
+                    temperature=0.2,
+                ),
+            )
+
+        except Exception as error:
+            should_retry = (
+                _is_transient_gemini_error(error)
+                and attempt < GEMINI_MAX_ATTEMPTS - 1
+            )
+
+            if not should_retry:
+                raise
+
+            delay_seconds = 2 ** attempt
+
+            await asyncio.sleep(delay_seconds)
+
+    raise RuntimeError("Gemini response generation failed.")
+
+
 def _build_gemini_tools(mcp_tools: list) -> types.Tool:
     """Convert MCP tools into Gemini function declarations."""
 
@@ -280,7 +347,6 @@ def _format_menu_results(menu_results: list[dict]) -> str:
             )
         else:
             for index, dish in enumerate(safe_dishes, start=1):
-                # Every source record receives its own entry.
                 lines.append(
                     f"{index}. {dish.get('name', 'Unnamed dish')}"
                 )
@@ -291,7 +357,9 @@ def _format_menu_results(menu_results: list[dict]) -> str:
 
                 price = dish.get("price")
                 if price is not None:
-                    lines.append(f"   Price: ₹{price}")
+                    lines.append(
+                        f"   Price: \u20b9{price}"
+                    )
 
                 veg_type = dish.get("veg_type")
                 if veg_type:
@@ -363,7 +431,8 @@ async def run_genie_agent(
 
     Successful read-only tool results are cached within this request.
     Only one actual restaurant search is executed per request.
-    Repeated search requests reuse the first successful result.
+    Gemini temporary failures are retried.
+    Successful menu results can be returned without Gemini.
     """
 
     api_key = os.getenv("GEMINI_API_KEY")
@@ -424,8 +493,6 @@ async def run_genie_agent(
     menu_results = []
 
     actual_tool_calls = 0
-
-    # Keep the first successful restaurant search result.
     first_search_result = None
 
     try:
@@ -454,15 +521,33 @@ async def run_genie_agent(
 
                 for _ in range(MAX_MODEL_TURNS):
 
-                    response = await client.aio.models.generate_content(
-                        model=GEMINI_MODEL,
-                        contents=conversation,
-                        config=types.GenerateContentConfig(
-                            system_instruction=SYSTEM_INSTRUCTION,
-                            tools=[gemini_tool],
-                            temperature=0.2,
-                        ),
-                    )
+                    try:
+                        response = await _generate_gemini_response(
+                            client,
+                            conversation,
+                            gemini_tool,
+                        )
+
+                    except Exception:
+                        # If get_menu already succeeded, do not discard
+                        # authoritative menu data because Gemini failed.
+                        if _is_menu_request(message) and menu_results:
+                            return {
+                                "reply": _format_menu_results(
+                                    menu_results
+                                ),
+                                "tool_trace": tool_trace,
+                                "model": GEMINI_MODEL,
+                            }
+
+                        return {
+                            "reply": (
+                                "I'm temporarily unable to reach my AI "
+                                "service. Please try again in a little while."
+                            ),
+                            "tool_trace": tool_trace,
+                            "model": GEMINI_MODEL,
+                        }
 
                     function_calls = response.function_calls or []
 
@@ -472,7 +557,6 @@ async def run_genie_agent(
                             "Could you try again?"
                         )
 
-                        # Use deterministic output for menu requests.
                         if (
                             _is_menu_request(message)
                             and menu_results
@@ -488,9 +572,23 @@ async def run_genie_agent(
                         }
 
                     if not response.candidates:
-                        raise RuntimeError(
-                            "Gemini returned no response candidate."
-                        )
+                        if _is_menu_request(message) and menu_results:
+                            return {
+                                "reply": _format_menu_results(
+                                    menu_results
+                                ),
+                                "tool_trace": tool_trace,
+                                "model": GEMINI_MODEL,
+                            }
+
+                        return {
+                            "reply": (
+                                "I couldn't process that response. "
+                                "Please try again."
+                            ),
+                            "tool_trace": tool_trace,
+                            "model": GEMINI_MODEL,
+                        }
 
                     conversation.append(
                         response.candidates[0].content
@@ -525,8 +623,6 @@ async def run_genie_agent(
                             }
                             trace_status = "blocked"
 
-                        # Reuse the first successful search result,
-                        # even if Gemini changes the search arguments.
                         elif (
                             tool_name == "search_restaurants"
                             and first_search_result is not None
@@ -542,7 +638,6 @@ async def run_genie_agent(
                                 arguments,
                             )
 
-                            # Exact successful cached read-only result.
                             if (
                                 tool_name in CACHEABLE_TOOLS
                                 and cache_key in tool_cache
@@ -649,8 +744,6 @@ async def run_genie_agent(
                         )
                     )
 
-                # If Gemini exhausts its turns after a menu call,
-                # still return the actual menu data when requested.
                 if _is_menu_request(message) and menu_results:
                     reply = _format_menu_results(menu_results)
                 else:
