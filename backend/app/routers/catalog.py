@@ -99,7 +99,7 @@ def search_restaurants(
             Dish.spice_level >= min_spice
         )
 
-    # q can match either restaurant cuisine or a dish name.
+    # q can match the restaurant name, cuisine, or a dish name.
     if search_term:
         dish_name_filter = dish_filter.filter(
             Dish.name.ilike(f"%{search_term}%")
@@ -107,9 +107,8 @@ def search_restaurants(
 
         query = query.filter(
             or_(
-                Restaurant.cuisine.ilike(
-                    f"%{search_term}%"
-                ),
+                Restaurant.name.ilike(f"%{search_term}%"),
+                Restaurant.cuisine.ilike(f"%{search_term}%"),
                 dish_name_filter.exists(),
             )
         )
@@ -207,15 +206,20 @@ def search_restaurants(
             [],
         )
 
-        # If q matches cuisine, show eligible dishes from that
-        # restaurant. Otherwise, restrict dishes to the name match.
+        # A restaurant-name or cuisine match should retain all
+        # eligible dishes. Only a dish-name match narrows the dishes.
         if search_term:
+            restaurant_name_matches = (
+                search_term.casefold()
+                in (restaurant.name or "").casefold()
+            )
+
             cuisine_matches = (
                 search_term.casefold()
                 in (restaurant.cuisine or "").casefold()
             )
 
-            if not cuisine_matches:
+            if not restaurant_name_matches and not cuisine_matches:
                 candidate_dishes = [
                     dish
                     for dish in candidate_dishes

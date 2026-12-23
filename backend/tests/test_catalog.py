@@ -987,3 +987,61 @@ def test_menu_marks_allergen_dish_unsafe(
     assert "Contains allergen: peanut" in (
         menu[unsafe_dish.id]["safety_reasons"]
     )
+
+
+def test_search_q_matches_restaurant_name_for_authenticated_user(
+    client,
+    db_session,
+):
+    add_restaurant(
+        db_session,
+        "R040",
+        "Sweet Express 40",
+        city="Hyderabad",
+    )
+
+    add_dish(
+        db_session,
+        "D040",
+        "Veg Thali Regular",
+        "R040",
+        price=319,
+    )
+
+    add_dish(
+        db_session,
+        "D041",
+        "Paneer Rice Combo",
+        "R040",
+        price=399,
+    )
+
+    token = create_authenticated_user(
+        client,
+        email="sweetexpressuser@gmail.com",
+        city="Hyderabad",
+        diet="veg",
+    )
+
+    response = client.get(
+        "/api/restaurants",
+        params={"q": "Sweet Express 40"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200, response.text
+
+    restaurants = response.json()["restaurants"]
+
+    assert len(restaurants) == 1
+    assert restaurants[0]["id"] == "R040"
+    assert restaurants[0]["name"] == "Sweet Express 40"
+
+    # Restaurant-name matching must preserve its eligible dishes.
+    assert {
+        dish["name"]
+        for dish in restaurants[0]["dishes"]
+    } == {
+        "Veg Thali Regular",
+        "Paneer Rice Combo",
+    }
