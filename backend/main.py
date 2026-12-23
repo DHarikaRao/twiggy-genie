@@ -3,16 +3,26 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import Base, engine, SessionLocal
 from app.models import User, Restaurant, Dish
-from app.routers import catalog, auth, eval, cart, orders
+from app.routers import catalog, auth, eval, cart, orders, agent
 from app.mcp.server import mcp
 from app.mcp.gateway import MCPGateway
 from seed_database import seed_database
 
 
 mcp_gateway = MCPGateway(mcp)
+
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
 
 
 @asynccontextmanager
@@ -46,13 +56,22 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
-# Existing REST API routes
+
+# REST API routes
 app.include_router(catalog.router)
 app.include_router(auth.router)
 app.include_router(eval.router)
 app.include_router(cart.router)
 app.include_router(orders.router)
+app.include_router(agent.router)
 
 
 @app.get("/")
