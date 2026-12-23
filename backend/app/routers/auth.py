@@ -1,4 +1,3 @@
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -18,6 +17,8 @@ from app.auth.security import (
     verify_password,
     create_access_token,
 )
+
+from app.services.location_service import city_center
 
 
 router = APIRouter(
@@ -41,14 +42,22 @@ def signup(
             detail="Email already registered",
         )
 
+    default_lat, default_lng = city_center(db, data.city)
+
+    address = (
+        data.address.strip()
+        if data.address and data.address.strip()
+        else f"{data.city} city centre"
+    )
+
     new_user = User(
         name=data.name.strip(),
         email=data.email,
         hashed_password=hash_password(data.password),
         city=data.city,
-        address=data.address,
-        lat=data.lat,
-        lng=data.lng,
+        address=address,
+        lat=data.lat if data.lat is not None else default_lat,
+        lng=data.lng if data.lng is not None else default_lng,
         diet=data.diet,
         allergens=data.allergens,
         default_budget=data.default_budget,

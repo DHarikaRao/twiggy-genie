@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import timedelta
 
@@ -9,6 +8,7 @@ from app.models import User
 from app.auth.security import create_access_token, hash_password
 from app.auth.dependencies import get_db
 from app.schemas.eval import EvalTokenRequest, EvalTokenResponse
+from app.services.location_service import city_center
 
 
 router = APIRouter(
@@ -25,12 +25,17 @@ def create_eval_token(
     data: EvalTokenRequest,
     db: Session = Depends(get_db),
 ):
+    latitude, longitude = city_center(db, data.city)
+
     user = User(
         id=str(uuid.uuid4()),
         name="Evaluation User",
         email=f"eval_{uuid.uuid4().hex}@twiggy.local",
         hashed_password=hash_password(uuid.uuid4().hex),
         city=data.city,
+        address=f"{data.city} city centre",
+        lat=latitude,
+        lng=longitude,
         diet=data.diet,
         allergens=data.allergens,
         default_budget=data.budget,

@@ -1,4 +1,3 @@
-
 import pytest
 
 
@@ -78,8 +77,9 @@ def test_get_current_profile(client):
 
     assert response.status_code == 200
     assert response.json()["email"] == "profile@gmail.com"
-    assert response.json()["lat"] is None
-    assert response.json()["lng"] is None
+    assert response.json()["address"] == "Hyderabad city centre"
+    assert response.json()["lat"] == pytest.approx(17.3850)
+    assert response.json()["lng"] == pytest.approx(78.4867)
 
 
 def test_signup_with_coordinates(client):
@@ -107,6 +107,33 @@ def test_signup_with_coordinates(client):
     assert profile.status_code == 200
     assert profile.json()["lat"] == 17.3850
     assert profile.json()["lng"] == 78.4867
+
+
+def test_signup_preserves_custom_address(client):
+    signup = client.post(
+        "/api/auth/signup",
+        json={
+            "name": "Custom Address User",
+            "email": "customaddress@gmail.com",
+            "password": "TestPass123!",
+            "city": "Hyderabad",
+            "address": "Gachibowli, Hyderabad",
+        },
+    )
+
+    assert signup.status_code == 200
+
+    token = signup.json()["access_token"]
+
+    profile = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert profile.status_code == 200
+    assert profile.json()["address"] == "Gachibowli, Hyderabad"
+    assert profile.json()["lat"] == pytest.approx(17.3850)
+    assert profile.json()["lng"] == pytest.approx(78.4867)
 
 
 @pytest.mark.parametrize(

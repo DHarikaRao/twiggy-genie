@@ -1,4 +1,3 @@
-
 import pytest
 from datetime import datetime, timedelta, timezone
 
@@ -59,6 +58,9 @@ def test_evaluator_token_authenticates_user(client):
     assert profile.json()["diet"] == "jain"
     assert profile.json()["allergens"] == ["peanut"]
     assert profile.json()["default_budget"] == 700
+    assert profile.json()["address"] == "Hyderabad city centre"
+    assert profile.json()["lat"] == pytest.approx(17.3850)
+    assert profile.json()["lng"] == pytest.approx(78.4867)
 
 
 def test_evaluator_token_expires_in_14_days(client):

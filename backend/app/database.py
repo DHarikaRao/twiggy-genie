@@ -13,6 +13,20 @@ DATABASE_URL = os.getenv(
     f"sqlite:///{BASE_DIR / 'twiggy.db'}"
 )
 
+# Normalize PostgreSQL URLs for the psycopg 3 driver.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace(
+        "postgres://",
+        "postgresql+psycopg://",
+        1,
+    )
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace(
+        "postgresql://",
+        "postgresql+psycopg://",
+        1,
+    )
+
 connect_args = {}
 
 if DATABASE_URL.startswith("sqlite"):
@@ -21,12 +35,12 @@ if DATABASE_URL.startswith("sqlite"):
 
 engine = create_engine(
     DATABASE_URL,
-    connect_args=connect_args
+    connect_args=connect_args,
+    pool_pre_ping=True,
 )
 
 
 # SQLite does not enforce foreign keys by default.
-# Enable them whenever a new database connection is created.
 if DATABASE_URL.startswith("sqlite"):
 
     @event.listens_for(engine, "connect")
@@ -39,7 +53,7 @@ if DATABASE_URL.startswith("sqlite"):
 SessionLocal = sessionmaker(
     autocommit=False,
     autoflush=False,
-    bind=engine
+    bind=engine,
 )
 
 Base = declarative_base()
