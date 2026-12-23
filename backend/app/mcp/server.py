@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from app.database import SessionLocal
 from app.models import User
@@ -18,8 +19,6 @@ from app.services import order_service
 from app.services.order_service import OrderServiceError
 
 
-# The authenticated user is set by the ASGI middleware for each HTTP request.
-# Tool arguments never contain a user ID.
 _authenticated_user_id: ContextVar[Optional[str]] = ContextVar(
     "authenticated_user_id",
     default=None,
@@ -34,6 +33,15 @@ mcp = FastMCP(
         "preview orders, place confirmed orders, and track or cancel orders. "
         "Always inspect the cart and preview an order before placing it. "
         "Never attempt to bypass dietary, allergen, price, or confirmation rules."
+    ),
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[
+            "twiggy-genie-api-oxq8.onrender.com",
+        ],
+        allowed_origins=[
+            "https://twiggy-genie-api-oxq8.onrender.com",
+        ],
     ),
 )
 
@@ -74,11 +82,15 @@ class AuthenticatedMCPApp:
                 raise ValueError("Token does not contain a user ID")
 
             db = SessionLocal()
+
             try:
-                user = db.query(User).filter(User.id == user_id).first()
+                user = db.query(User).filter(
+                    User.id == user_id
+                ).first()
 
                 if not user or not user.is_active:
                     raise ValueError("User is missing or inactive")
+
             finally:
                 db.close()
 
