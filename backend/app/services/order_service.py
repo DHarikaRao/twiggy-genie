@@ -85,6 +85,25 @@ def _calculate_total(items):
     )
 
 
+def _validate_budget(user: User, total: int):
+    budget = user.default_budget
+
+    # A missing budget means no configured spending limit.
+    if budget is None:
+        return
+
+    if total > budget:
+        raise OrderServiceError(
+            (
+                f"Your cart total is ₹{total}, which exceeds "
+                f"your saved budget of ₹{budget}. "
+                "Update your budget or remove items to continue."
+            ),
+            "BUDGET_EXCEEDED",
+            400,
+        )
+
+
 def _create_cart_snapshot(cart, items, delivery_address):
     snapshot = {
         "cart_id": cart.id,
@@ -203,6 +222,8 @@ def preview_order(db: Session, user: User):
         )
 
     total = _calculate_total(items)
+    _validate_budget(user, total)
+
     prep_minutes = _get_prep_minutes(db, items)
 
     travel_minutes = calculate_travel_minutes(
@@ -347,6 +368,9 @@ def place_order(
     )
 
     current_total = _calculate_total(items)
+
+    # Recheck the latest saved budget at final placement.
+    _validate_budget(user, current_total)
 
     current_hash = _create_cart_snapshot(
         cart,

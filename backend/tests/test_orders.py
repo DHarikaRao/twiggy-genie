@@ -17,6 +17,7 @@ def create_user(
     email="orderuser@gmail.com",
     diet="veg",
     allergens=None,
+    budget=500,
 ):
     response = client.post(
         "/api/auth/signup",
@@ -27,6 +28,7 @@ def create_user(
             "city": "Hyderabad",
             "diet": diet,
             "allergens": allergens or [],
+            "default_budget": budget,
         },
     )
 
@@ -153,7 +155,11 @@ def prepare_order(client, db):
 def prepare_high_value_order(client, db):
     setup_catalog(db)
 
-    headers = create_user(client, db)
+    headers = create_user(
+        client,
+        db,
+        budget=3000,
+    )
 
     for _ in range(12):
         response = add_dish_to_cart(
@@ -225,6 +231,66 @@ def test_preview_creates_confirmation(client, db_session):
     assert data["total_amount"] == 180
     assert data["high_value"] is False
     assert data["expires_at"]
+
+
+def test_preview_rejects_order_over_saved_budget(client, db_session):
+    setup_catalog(db_session)
+
+    headers = create_user(
+        client,
+        db_session,
+        budget=100,
+    )
+
+    add_response = add_dish_to_cart(
+        client,
+        headers,
+    )
+    assert add_response.status_code == 201
+
+    response = preview_order(
+        client,
+        headers,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "BUDGET_EXCEEDED"
+
+    # No confirmation should be created for an over-budget cart.
+    assert db_session.query(OrderConfirmation).count() == 0
+
+
+def test_placement_rechecks_budget_after_preview(client, db_session):
+    headers, confirmation_id = prepare_order(
+        client,
+        db_session,
+    )
+
+    user = db_session.query(User).filter(
+        User.email == "orderuser@gmail.com"
+    ).first()
+
+    # The cart was previewed at ₹180, but the budget is now ₹100.
+    user.default_budget = 100
+    db_session.commit()
+
+    response = place_order(
+        client,
+        headers,
+        confirmation_id,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "BUDGET_EXCEEDED"
+
+    confirmation = db_session.query(
+        OrderConfirmation
+    ).filter(
+        OrderConfirmation.id == confirmation_id
+    ).first()
+
+    # A rejected order must not consume its confirmation.
+    assert confirmation.used_at is None
 
 
 def test_place_order_without_preview_is_rejected(client, db_session):
