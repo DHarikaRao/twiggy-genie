@@ -1,5 +1,6 @@
 
 import { useState } from 'react'
+import OrderPanel from './OrderPanel'
 import './App.css'
 
 const API_BASE_URL = (
@@ -334,6 +335,12 @@ function App() {
                 local storage.
               </span>
             </div>
+
+            <OrderPanel
+              key={token.trim()}
+              token={token}
+              apiBaseUrl={API_BASE_URL}
+            />
 
             <div className="composer">
               <textarea
