@@ -138,3 +138,16 @@ def test_evaluator_rejects_invalid_input(client, payload):
     response = client.post("/api/eval/token", json=payload)
 
     assert response.status_code == 422
+
+def test_evaluator_rejects_unknown_allergen(client):
+    response = client.post(
+        "/api/eval/token",
+        json={
+            "diet": "veg",
+            "allergens": ["unknown_allergen"],
+            "city": "Hyderabad",
+            "budget": 500,
+        },
+    )
+
+    assert response.status_code == 422

@@ -1,5 +1,6 @@
-
+﻿
 import csv
+import pytest
 from itertools import combinations
 from pathlib import Path
 from types import SimpleNamespace
@@ -201,3 +202,30 @@ def test_missing_dish_fails_closed():
     reasons = check_dish(user, None, restaurant)
 
     assert "Dish information is unavailable" in reasons
+
+
+
+@pytest.mark.parametrize(
+    ("user_allergen", "dish_allergen"),
+    [
+        ("cashew", "tree_nut"),
+        ("almond", "tree_nut"),
+        ("paneer", "dairy"),
+        ("milk", "dairy"),
+    ],
+)
+def test_allergen_aliases_block_matching_dish(user_allergen, dish_allergen):
+    user = SimpleNamespace(
+        diet="veg",
+        allergens=[user_allergen],
+    )
+    dish = SimpleNamespace(
+        veg_type="veg",
+        jain_friendly=True,
+        allergens=[dish_allergen],
+    )
+    restaurant = SimpleNamespace(is_open=True)
+
+    reasons = check_dish(user, dish, restaurant)
+
+    assert f"Contains allergen: {dish_allergen}" in reasons

@@ -157,3 +157,44 @@ def test_signup_rejects_invalid_coordinates(client, field, value):
     response = client.post("/api/auth/signup", json=payload)
 
     assert response.status_code == 422
+
+def test_signup_normalizes_allergen_aliases(client):
+    response = client.post(
+        "/api/auth/signup",
+        json={
+            "name": "Allergy Test",
+            "email": "allergy.alias@gmail.com",
+            "password": "TestPass123!",
+            "city": "Hyderabad",
+            "diet": "veg",
+            "allergens": ["cashew", "paneer", "almond"],
+        },
+    )
+
+    assert response.status_code == 200
+
+    token = response.json()["access_token"]
+
+    profile = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert profile.status_code == 200
+    assert profile.json()["allergens"] == ["dairy", "tree_nut"]
+
+
+def test_signup_rejects_unknown_allergen(client):
+    response = client.post(
+        "/api/auth/signup",
+        json={
+            "name": "Unknown Allergy Test",
+            "email": "unknown.allergy@gmail.com",
+            "password": "TestPass123!",
+            "city": "Hyderabad",
+            "diet": "veg",
+            "allergens": ["unknown_allergen"],
+        },
+    )
+
+    assert response.status_code == 422
