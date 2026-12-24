@@ -545,3 +545,163 @@ def test_gemini_tools_include_profile_guidance_and_block_order_actions():
     assert "saved city" in search_declaration.description.lower()
     assert "dietary/allergen profile" in search_declaration.description.lower()
     assert "do not ask for a city" in search_declaration.description.lower()
+
+def test_menu_formatter_enforces_restaurant_identity():
+    menu_results = [
+        {
+            "restaurant": {"id": "R2", "name": "Chaat Hub 1"},
+            "menu": [
+                {
+                    "id": "D1",
+                    "name": "Veg Chaat",
+                    "price": 80,
+                    "safe": True,
+                    "veg_type": "veg",
+                    "allergens": [],
+                }
+            ],
+        }
+    ]
+
+    reply = genie_agent._format_menu_results(
+        menu_results,
+        message="Show me the menu for Sweet Express 40",
+    )
+
+    assert "Sweet Express 40" in reply
+    assert "Chaat Hub 1" not in reply
+    assert "Veg Chaat" not in reply
+    assert "won't substitute" in reply.lower()
+
+
+def test_menu_formatter_applies_strict_price_and_vegetarian_filters():
+    menu_results = [
+        {
+            "restaurant": {"id": "R1", "name": "Sweet Express 40"},
+            "menu": [
+                {
+                    "id": "D1",
+                    "name": "Veg Under Budget",
+                    "price": 99,
+                    "safe": True,
+                    "veg_type": "veg",
+                    "allergens": [],
+                },
+                {
+                    "id": "D2",
+                    "name": "Exactly One Hundred",
+                    "price": 100,
+                    "safe": True,
+                    "veg_type": "veg",
+                    "allergens": [],
+                },
+                {
+                    "id": "D3",
+                    "name": "Over Budget",
+                    "price": 120,
+                    "safe": True,
+                    "veg_type": "veg",
+                    "allergens": [],
+                },
+                {
+                    "id": "D4",
+                    "name": "Non Vegetarian",
+                    "price": 80,
+                    "safe": True,
+                    "veg_type": "non-veg",
+                    "allergens": [],
+                },
+                {
+                    "id": "D5",
+                    "name": "Not Verified Safe",
+                    "price": 50,
+                    "safe": False,
+                    "veg_type": "veg",
+                    "allergens": [],
+                },
+            ],
+        }
+    ]
+
+    reply = genie_agent._format_menu_results(
+        menu_results,
+        message=(
+            "Show me the menu for Sweet Express 40. "
+            "Only vegetarian dishes costing less than ₹100."
+        ),
+    )
+
+    assert "Veg Under Budget" in reply
+    assert "Dish ID: D1" in reply
+
+    assert "Exactly One Hundred" not in reply
+    assert "Over Budget" not in reply
+    assert "Non Vegetarian" not in reply
+    assert "Not Verified Safe" not in reply
+
+
+def test_menu_formatter_returns_exact_no_results_message():
+    expected = "No dishes meet all your safety and price requirements."
+
+    menu_results = [
+        {
+            "restaurant": {"id": "R1", "name": "Sweet Express 40"},
+            "menu": [
+                {
+                    "id": "D1",
+                    "name": "Expensive Veg Dish",
+                    "price": 250,
+                    "safe": True,
+                    "veg_type": "veg",
+                    "allergens": [],
+                }
+            ],
+        }
+    ]
+
+    reply = genie_agent._format_menu_results(
+        menu_results,
+        message=(
+            "Show me the menu for Sweet Express 40. "
+            "Only show dishes costing less than ₹100. "
+            'If none qualify, say: "' + expected + '"'
+        ),
+    )
+
+    assert reply.strip() == expected
+
+
+def test_menu_request_extractors_handle_common_price_phrases():
+    cases = [
+        (
+            "Show me the menu for Sweet Express 40. "
+            "Only vegetarian dishes costing less than 100.",
+            "Sweet Express 40",
+            (100.0, False),
+        ),
+        (
+            "Show me dishes at Sweet Express 40 below Rs. 250.",
+            "Sweet Express 40",
+            (250.0, False),
+        ),
+        (
+            "Show me options for Dosa Darbar 58 at most 300.",
+            "Dosa Darbar 58",
+            (300.0, True),
+        ),
+        (
+            "Show me the menu for Sweet Express 40 under 1,000.",
+            "Sweet Express 40",
+            (1000.0, False),
+        ),
+    ]
+
+    for message, expected_restaurant, expected_price in cases:
+        assert (
+            genie_agent._extract_requested_restaurant(message)
+            == expected_restaurant
+        )
+        assert (
+            genie_agent._extract_requested_price_limit(message)
+            == expected_price
+        )

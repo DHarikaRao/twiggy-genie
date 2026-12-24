@@ -368,25 +368,173 @@ def _is_menu_display_request(message: str) -> bool:
     return True
 
 
-def _format_menu_results(menu_results: list[dict]) -> str:
-    """
-    Format actual MCP menu records without merging or deduplicating.
+def _normalise_restaurant_name(name: str) -> str:
+    """Normalise restaurant names for exact identity comparison."""
+    return " ".join(
+        re.sub(r"[^\w\s]", " ", str(name).casefold()).split()
+    )
 
-    Every safe returned record is displayed independently.
-    No database or source records are modified.
+
+def _extract_requested_restaurant(message: str) -> str | None:
+    """Extract the restaurant name without trailing menu constraints."""
+    match = re.search(
+        r"\b(?:menu|dishes|options)\s+(?:for|of|at)\s+([^.!?\n]+)",
+        message,
+        flags=re.IGNORECASE,
+    )
+
+    if not match:
+        return None
+
+    name = match.group(1).strip()
+
+    boundaries = (
+        "less than",
+        "cheaper than",
+        "no more than",
+        "at most",
+        "below",
+        "under",
+        "up to",
+    )
+
+    lowered = name.casefold()
+    positions = [
+        lowered.find(phrase)
+        for phrase in boundaries
+        if lowered.find(phrase) >= 0
+    ]
+
+    if positions:
+        name = name[:min(positions)].strip()
+
+    return name or None
+
+
+def _extract_requested_price_limit(
+    message: str,
+) -> tuple[float, bool] | None:
+    """Parse an explicitly requested dish price limit without regex."""
+    lowered = message.casefold()
+
+    comparisons = (
+        ("less than", False),
+        ("cheaper than", False),
+        ("below", False),
+        ("under", False),
+        ("no more than", True),
+        ("at most", True),
+        ("up to", True),
+    )
+
+    for phrase, inclusive in comparisons:
+        position = lowered.find(phrase)
+        if position < 0:
+            continue
+
+        remainder = message[position + len(phrase):].lstrip()
+
+        if remainder.startswith("Rs.") or remainder.startswith("rs."):
+            remainder = remainder[3:].lstrip()
+        elif remainder.startswith("Rs") or remainder.startswith("rs"):
+            remainder = remainder[2:].lstrip()
+
+        if remainder.startswith(chr(0x20B9)):
+            remainder = remainder[1:].lstrip()
+
+        number = []
+        decimal_seen = False
+
+        for character in remainder:
+            if character.isdigit() or character == ",":
+                number.append(character)
+            elif character == "." and not decimal_seen:
+                number.append(character)
+                decimal_seen = True
+            else:
+                break
+
+        value = "".join(number).replace(",", "").strip(".")
+
+        if value:
+            try:
+                return float(value), inclusive
+            except ValueError:
+                continue
+
+    return None
+
+
+def _extract_requested_empty_message(message: str) -> str | None:
+    """Preserve an explicitly quoted no-results response."""
+    for quote in ('"', "'"):
+        parts = message.split(quote)
+        for candidate in parts[1::2]:
+            lowered = candidate.casefold().strip()
+            if lowered.startswith("no ") and any(
+                word in lowered
+                for word in ("dishes", "items", "options", "results")
+            ):
+                return candidate.strip()
+
+    return None
+
+
+def _format_menu_results(
+    menu_results: list[dict],
+    message: str = "",
+) -> str:
     """
+    Format authoritative MCP menu records without modifying source data.
+
+    Only records explicitly marked safe=True can be displayed.
+    Explicit restaurant, vegetarian, and price constraints are enforced
+    before formatting the response.
+    """
+    requested_restaurant = _extract_requested_restaurant(message)
+    price_limit = _extract_requested_price_limit(message)
+    requested_empty_message = _extract_requested_empty_message(message)
+
+    vegetarian_only = bool(
+        re.search(r"\bvegetarian\b", message, flags=re.IGNORECASE)
+        or re.search(
+            r"\bveg(?:etarian)?[- ]only\b",
+            message,
+            flags=re.IGNORECASE,
+        )
+    )
+
+    selected_results = menu_results
+
+    # Never substitute another restaurant's menu.
+    if requested_restaurant:
+        expected_name = _normalise_restaurant_name(
+            requested_restaurant
+        )
+
+        selected_results = [
+            result
+            for result in menu_results
+            if _normalise_restaurant_name(
+                (result.get("restaurant") or {}).get("name", "")
+            ) == expected_name
+        ]
+
+        if not selected_results:
+            return (
+                f"I couldn't retrieve the menu for "
+                f"{requested_restaurant}. "
+                "I won't substitute another restaurant's menu."
+            )
 
     sections = []
 
-    for result in menu_results:
+    for result in selected_results:
         restaurant = result.get("restaurant") or {}
         menu = result.get("menu") or []
+        restaurant_name = restaurant.get("name", "Restaurant")
 
-        restaurant_name = restaurant.get(
-            "name",
-            "Restaurant",
-        )
-
+        # Safety is authoritative and must be explicitly true.
         safe_dishes = [
             dish
             for dish in menu
@@ -394,38 +542,75 @@ def _format_menu_results(menu_results: list[dict]) -> str:
         ]
 
         unsafe_count = len(menu) - len(safe_dishes)
+        filtered_dishes = list(safe_dishes)
+
+        # Apply an explicitly requested vegetarian-only constraint.
+        if vegetarian_only:
+            filtered_dishes = [
+                dish
+                for dish in filtered_dishes
+                if str(dish.get("veg_type", "")).strip().casefold()
+                in {"veg", "vegetarian"}
+            ]
+
+        # Apply explicit price constraints. Missing or invalid prices
+        # are excluded whenever the user specifies a price limit.
+        if price_limit is not None:
+            limit, inclusive = price_limit
+            price_filtered = []
+
+            for dish in filtered_dishes:
+                try:
+                    price = float(
+                        str(dish.get("price")).replace(",", "")
+                    )
+                except (TypeError, ValueError):
+                    continue
+
+                qualifies = (
+                    price <= limit if inclusive else price < limit
+                )
+
+                if qualifies:
+                    price_filtered.append(dish)
+
+            filtered_dishes = price_filtered
+
+        if not filtered_dishes and requested_empty_message:
+            return requested_empty_message
+
+        if not filtered_dishes and (vegetarian_only or price_limit):
+            return (
+                "No dishes meet all your requested dietary, "
+                "safety, and price requirements."
+            )
 
         lines = [
             f"Menu options at {restaurant_name}:",
             "",
         ]
 
-        if not safe_dishes:
+        if not filtered_dishes:
             lines.append(
                 "I couldn't verify any safe menu options "
                 "for your current dietary profile."
             )
         else:
-            for index, dish in enumerate(safe_dishes, start=1):
+            for index, dish in enumerate(filtered_dishes, start=1):
                 lines.append(
                     f"{index}. {dish.get('name', 'Unnamed dish')}"
                 )
-
                 lines.append(
                     f"   Dish ID: {dish.get('id', 'Unavailable')}"
                 )
 
                 price = dish.get("price")
                 if price is not None:
-                    lines.append(
-                        f"   Price: ₹{price}"
-                    )
+                    lines.append(f"   Price: {chr(0x20B9)}{price}")
 
                 veg_type = dish.get("veg_type")
                 if veg_type:
-                    lines.append(
-                        f"   Dietary type: {veg_type}"
-                    )
+                    lines.append(f"   Dietary type: {veg_type}")
 
                 jain_friendly = dish.get("jain_friendly")
                 if jain_friendly is not None:
@@ -436,9 +621,7 @@ def _format_menu_results(menu_results: list[dict]) -> str:
 
                 spice = dish.get("spice_level")
                 if spice is not None:
-                    lines.append(
-                        f"   Spice level: {spice}/5"
-                    )
+                    lines.append(f"   Spice level: {spice}/5")
 
                 prep = dish.get("prep_minutes")
                 if prep is not None:
@@ -448,9 +631,7 @@ def _format_menu_results(menu_results: list[dict]) -> str:
 
                 rating = dish.get("rating")
                 if rating is not None:
-                    lines.append(
-                        f"   Rating: {rating}/5"
-                    )
+                    lines.append(f"   Rating: {rating}/5")
 
                 allergens = dish.get("allergens") or []
                 lines.append(
@@ -471,15 +652,21 @@ def _format_menu_results(menu_results: list[dict]) -> str:
                 "because they did not pass your dietary safety checks."
             )
 
+        constraint_excluded = len(safe_dishes) - len(filtered_dishes)
+        if constraint_excluded:
+            lines.append(
+                f"{constraint_excluded} additional safe record(s) "
+                "were excluded by your requested menu filters."
+            )
+
         lines.append(
             f"Source menu records: {len(menu)}. "
-            f"Displayed safe records: {len(safe_dishes)}."
+            f"Displayed safe records: {len(filtered_dishes)}."
         )
 
         sections.append("\n".join(lines))
 
     return "\n\n".join(sections)
-
 
 async def run_genie_agent(
     message: str,
@@ -596,9 +783,7 @@ async def run_genie_agent(
                             and menu_results
                         ):
                             return {
-                                "reply": _format_menu_results(
-                                    menu_results
-                                ),
+                                "reply": _format_menu_results(menu_results, message=message),
                                 "tool_trace": tool_trace,
                                 "model": GEMINI_MODEL,
                             }
@@ -624,9 +809,7 @@ async def run_genie_agent(
                             _is_menu_display_request(message)
                             and menu_results
                         ):
-                            reply = _format_menu_results(
-                                menu_results
-                            )
+                            reply = _format_menu_results(menu_results, message=message)
 
                         return {
                             "reply": reply,
@@ -640,9 +823,7 @@ async def run_genie_agent(
                             and menu_results
                         ):
                             return {
-                                "reply": _format_menu_results(
-                                    menu_results
-                                ),
+                                "reply": _format_menu_results(menu_results, message=message),
                                 "tool_trace": tool_trace,
                                 "model": GEMINI_MODEL,
                             }
@@ -814,7 +995,7 @@ async def run_genie_agent(
                     _is_menu_display_request(message)
                     and menu_results
                 ):
-                    reply = _format_menu_results(menu_results)
+                    reply = _format_menu_results(menu_results, message=message)
                 else:
                     reply = (
                         "I've completed several steps, but need to "
