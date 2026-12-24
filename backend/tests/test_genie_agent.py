@@ -473,3 +473,75 @@ def test_add_first_menu_item_to_cart_returns_cart_confirmation(
             "status": "success",
         },
     ]
+
+
+def test_system_instruction_enforces_profile_safety_and_budget_rules():
+    prompt = genie_agent.SYSTEM_INSTRUCTION
+
+    required_rules = [
+        "authenticated user's profile",
+        "saved city",
+        "Backend safety checks are authoritative",
+        "safe field is explicitly",
+        "Never relax dietary or allergen restrictions",
+        "order-level checkout limit",
+        "per-dish search filter",
+    ]
+
+    for rule in required_rules:
+        assert rule.lower() in prompt.lower(), (
+            f"Missing agent instruction: {rule}"
+        )
+
+
+def test_gemini_tools_include_profile_guidance_and_block_order_actions():
+    mcp_tools = [
+        SimpleNamespace(
+            name="search_restaurants",
+            description="Search restaurants",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        SimpleNamespace(
+            name="get_menu",
+            description="Retrieve a menu",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        SimpleNamespace(
+            name="add_to_cart",
+            description="Add an item",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        SimpleNamespace(
+            name="place_order",
+            description="Place an order",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        SimpleNamespace(
+            name="cancel_order",
+            description="Cancel an order",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+    ]
+
+    gemini_tools = genie_agent._build_gemini_tools(mcp_tools)
+
+    declarations = gemini_tools.function_declarations
+    declaration_names = {
+        declaration.name for declaration in declarations
+    }
+
+    assert declaration_names == {
+        "search_restaurants",
+        "get_menu",
+        "add_to_cart",
+    }
+
+    search_declaration = next(
+        declaration
+        for declaration in declarations
+        if declaration.name == "search_restaurants"
+    )
+
+    assert "saved city" in search_declaration.description.lower()
+    assert "dietary/allergen profile" in search_declaration.description.lower()
+    assert "do not ask for a city" in search_declaration.description.lower()
