@@ -51,10 +51,15 @@ def _install_agent_mocks(
     monkeypatch,
     gemini_responses,
     menu_payload=None,
+    cart_payload=None,
 ):
     """Install fake Gemini and MCP clients for agent tests."""
 
-    calls = {"gemini": 0, "menu": 0}
+    calls = {
+        "gemini": 0,
+        "menu": 0,
+        "cart": 0,
+    }
 
     async def generate_content(**kwargs):
         index = calls["gemini"]
@@ -112,23 +117,58 @@ def _install_agent_mocks(
                             },
                             "required": ["restaurant_id"],
                         },
-                    )
+                    ),
+                    SimpleNamespace(
+                        name="add_to_cart",
+                        description="Add a dish to the cart",
+                        inputSchema={
+                            "type": "object",
+                            "properties": {
+                                "dish_id": {
+                                    "type": "string"
+                                },
+                                "quantity": {
+                                    "type": "integer"
+                                },
+                            },
+                            "required": ["dish_id"],
+                        },
+                    ),
                 ]
             )
 
         async def call_tool(self, name, arguments):
-            assert name == "get_menu"
-            assert arguments["restaurant_id"] == "R1"
+            if name == "get_menu":
+                assert arguments["restaurant_id"] == "R1"
 
-            calls["menu"] += 1
+                calls["menu"] += 1
 
-            return SimpleNamespace(
-                isError=False,
-                content=[
-                    SimpleNamespace(
-                        text=json.dumps(menu_payload)
-                    )
-                ],
+                return SimpleNamespace(
+                    isError=False,
+                    content=[
+                        SimpleNamespace(
+                            text=json.dumps(menu_payload)
+                        )
+                    ],
+                )
+
+            if name == "add_to_cart":
+                assert arguments["dish_id"] == "D1"
+                assert arguments.get("quantity", 1) == 1
+
+                calls["cart"] += 1
+
+                return SimpleNamespace(
+                    isError=False,
+                    content=[
+                        SimpleNamespace(
+                            text=json.dumps(cart_payload)
+                        )
+                    ],
+                )
+
+            raise AssertionError(
+                f"Unexpected MCP tool call: {name}"
             )
 
     monkeypatch.setattr(
@@ -159,7 +199,6 @@ def _install_agent_mocks(
         3,
     )
 
-    # Preserve the original sleep function to avoid recursive mocking.
     original_sleep = asyncio.sleep
 
     async def fast_sleep(delay):
@@ -250,8 +289,8 @@ def test_menu_is_returned_when_gemini_fails_after_get_menu(
 
     assert result["reply"].count("Veg Thali") == 2
 
-    assert "Price: \u20b9319" in result["reply"]
-    assert "Price: \u20b9399" in result["reply"]
+    assert "Price: ₹319" in result["reply"]
+    assert "Price: ₹399" in result["reply"]
 
     assert result["tool_trace"] == [
         {
@@ -282,3 +321,155 @@ def test_gemini_failure_without_menu_returns_friendly_message(
     assert "try again" in result["reply"].lower()
     assert calls["menu"] == 0
     assert calls["gemini"] == 1
+
+
+def test_menu_action_is_not_classified_as_menu_display():
+    assert genie_agent._is_menu_display_request(
+        "Show me the menu of Sweet Express 40"
+    )
+
+    assert not genie_agent._is_menu_display_request(
+        "Add the first item from the menu to my cart"
+    )
+
+    assert not genie_agent._is_menu_display_request(
+        "Put the first menu item in my cart"
+    )
+
+    assert not genie_agent._is_menu_display_request(
+        "Remove this item from my cart"
+    )
+
+
+def test_add_first_menu_item_to_cart_returns_cart_confirmation(
+    monkeypatch,
+):
+    menu_payload = {
+        "restaurant": {
+            "id": "R1",
+            "name": "Sweet Express 40",
+        },
+        "menu": [
+            {
+                "id": "D1",
+                "name": "Veg Thali",
+                "price": 319,
+                "safe": True,
+                "veg_type": "veg",
+                "allergens": [],
+            },
+            {
+                "id": "D2",
+                "name": "Veg Thali",
+                "price": 399,
+                "safe": True,
+                "veg_type": "veg",
+                "allergens": [],
+            },
+        ],
+    }
+
+    cart_payload = {
+        "success": True,
+        "items": [
+            {
+                "dish_id": "D1",
+                "name": "Veg Thali",
+                "quantity": 1,
+                "price": 319,
+            }
+        ],
+        "total": 319,
+    }
+
+    get_menu_response = SimpleNamespace(
+        function_calls=[
+            SimpleNamespace(
+                name="get_menu",
+                args={"restaurant_id": "R1"},
+            )
+        ],
+        candidates=[
+            SimpleNamespace(
+                content=types.Content(
+                    role="model",
+                    parts=[
+                        types.Part.from_text(
+                            text="Retrieving the menu"
+                        )
+                    ],
+                )
+            )
+        ],
+    )
+
+    add_to_cart_response = SimpleNamespace(
+        function_calls=[
+            SimpleNamespace(
+                name="add_to_cart",
+                args={
+                    "dish_id": "D1",
+                    "quantity": 1,
+                },
+            )
+        ],
+        candidates=[
+            SimpleNamespace(
+                content=types.Content(
+                    role="model",
+                    parts=[
+                        types.Part.from_text(
+                            text="Adding the selected dish"
+                        )
+                    ],
+                )
+            )
+        ],
+    )
+
+    final_response = SimpleNamespace(
+        function_calls=[],
+        text="Added Veg Thali (D1) to your cart. Your cart total is ₹319.",
+    )
+
+    calls = _install_agent_mocks(
+        monkeypatch,
+        [
+            get_menu_response,
+            add_to_cart_response,
+            final_response,
+        ],
+        menu_payload=menu_payload,
+        cart_payload=cart_payload,
+    )
+
+    result = asyncio.run(
+        genie_agent.run_genie_agent(
+            message=(
+                "Add the first item from the menu "
+                "of Sweet Express 40 to my cart."
+            ),
+            access_token="test-token",
+        )
+    )
+
+    assert calls["gemini"] == 3
+    assert calls["menu"] == 1
+    assert calls["cart"] == 1
+
+    assert "Added Veg Thali" in result["reply"]
+    assert "₹319" in result["reply"]
+
+    # The menu must not replace the cart confirmation.
+    assert "Menu options at Sweet Express 40" not in result["reply"]
+
+    assert result["tool_trace"] == [
+        {
+            "tool": "get_menu",
+            "status": "success",
+        },
+        {
+            "tool": "add_to_cart",
+            "status": "success",
+        },
+    ]
