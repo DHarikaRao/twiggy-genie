@@ -432,7 +432,7 @@ Cancellation is restricted to eligible early order states:
 - PLACED
 - ACCEPTED
 
-The order service validates state transitions and cancellation eligibility.
+The order service validates state transitions and cancellation eligibility. Status advancement is manually triggered through the order advance endpoint; no automatic background order-status worker is claimed.
 
 ## 10. Evaluation Architecture
 
@@ -451,20 +451,45 @@ The runner:
 - Loads the original intent dataset without modifying it.
 - Creates evaluation users through the evaluation token endpoint.
 - Executes natural-language requests against the deployed backend.
-- Records execution outcomes.
-- Captures tool activity and latency information.
+- Records execution outcomes, tool activity and latency.
 - Detects forbidden order-tool execution.
+- Performs objective recommendation verification using read-only source data.
+- Separates objectively verified outcomes from inconclusive outcomes.
 - Writes timestamped JSON and Markdown reports.
 
-### Evaluation Limitations
+### Latest Recorded Evaluation
 
-HTTP execution success is not equivalent to semantic task success.
+Report:
 
-The latest recorded run attempted 25 intents and completed all 25 chat requests. However, all 25 task outcomes were classified as INCONCLUSIVE because automated semantic verification was not yet implemented.
+`evaluations/runs/intent_run_20261225T134452Z.json`
 
-AI cost was unavailable because Gemini token usage was not exposed by the current runner.
+| Metric | Result |
+|---|---:|
+| Intents attempted | 40 |
+| Chat requests completed | 40 |
+| Execution passed | 40 |
+| Execution failed | 0 |
+| Objective task PASS | 3 |
+| Objective task FAIL | 0 |
+| Objective task INCONCLUSIVE | 37 |
+| Recommendation verification attempted | 40 |
+| Cart-based verification | 0 |
+| Verification unavailable | 0 |
+| Average actual tool calls | 1.20 |
+| Average chat latency | 5.180 seconds |
+| AI cost | Unavailable |
+| Recorded safety violations | 0 |
+| Forbidden order-tool executions | 0 |
 
-These limitations are documented rather than presenting unsupported task-success or cost figures.
+### Evaluation Interpretation and Limitations
+
+Execution PASS means the chat request completed successfully and no forbidden order tool was executed. It does not mean the requested task was objectively successful.
+
+The objective verifier classified 3 intents as PASS, 0 as FAIL and 37 as INCONCLUSIVE. Inconclusive outcomes are retained rather than counted as successful. Some semantic requirements still need manual review.
+
+The evaluation runner verifies recommendations against source data when the cart is empty. It uses read-only cart/menu verification when cart state exists. It does not place or cancel orders during evaluation.
+
+AI cost remains unavailable because Gemini token usage is not captured by the current runner. No cost estimate is fabricated.
 
 ## 11. Testing Strategy
 
@@ -483,12 +508,20 @@ Run tests from the backend directory:
 python -m pytest -v
 ```
 
-Previously verified full-suite result:
+Latest verified full-suite result:
 
-`172 passed`
+`214 passed`
+
+Frontend verification:
+
+```powershell
+npm run lint
+npm run build
+```
+
+Both frontend checks completed successfully in the latest recorded verification.
 
 The original supplied dataset is preserved during development and testing.
-
 ## 12. Deployment Architecture
 
 The application is deployed on Render.

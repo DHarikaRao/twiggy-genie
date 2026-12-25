@@ -332,7 +332,7 @@ From the backend directory:
 python -m pytest -v
 ```
 
-**Previously verified backend test result:** 172 passed.
+**Latest verified backend test result:** 214 passed.
 
 The automated suite covers authentication, profile normalization, catalog filtering, dietary and allergen guardrails, cart operations, order lifecycle, MCP functionality and agent behaviour.
 
@@ -340,35 +340,51 @@ The latest production deployment was also checked through the health endpoint, w
 
 ## Evaluation Framework
 
-The repository includes a reproducible intent evaluation runner designed to execute at least 25 supplied sample intents.
+The repository includes a reproducible evaluation runner that executes all 40 supplied sample intents.
 
 The evaluation records:
 
 - Number of attempted intents.
-- HTTP execution success and failure.
+- Chat execution success and failure.
+- Objective task verification outcomes.
+- Recommendation verification source.
 - Tool execution counts.
-- Cached tool calls.
 - Average chat latency.
 - Forbidden order-tool execution.
-- Evaluation outcomes requiring semantic review.
+- Semantic constraints requiring manual review.
+- Verification failures and inconclusive outcomes.
 
 ### Latest recorded evaluation
 
+Report: `evaluations/runs/intent_run_20261225T134452Z.json`
+
 | Metric | Result |
 |---|---:|
-| Intents attempted | 25 |
-| Chat requests completed | 25 |
-| Execution passed | 25 |
+| Intents attempted | 40 |
+| Chat requests completed | 40 |
+| Execution passed | 40 |
 | Execution failed | 0 |
-| Average actual tool calls | 1.36 |
-| Average chat latency | 5.1841 seconds |
+| Objective task PASS | 3 |
+| Objective task FAIL | 0 |
+| Objective task INCONCLUSIVE | 37 |
+| Recommendation verification | 40 |
+| Cart-based verification | 0 |
+| Verification unavailable | 0 |
+| Average actual tool calls | 1.20 |
+| Average chat latency | 5.180 seconds |
 | AI cost | Unavailable |
+| Safety violations | 0 |
+| Forbidden order-tool executions | 0 |
 
-**Evaluation limitation:** The latest recorded run classified all 25 task results as INCONCLUSIVE because automated semantic task-success verification was not yet implemented. HTTP execution success must not be interpreted as proof that every expected outcome was satisfied.
+**Important distinction:** Execution PASS means the chat request completed successfully and did not invoke a forbidden order action. It does not mean the requested task was objectively completed. The objective verifier classified 3 tasks as PASS, 0 as FAIL and 37 as INCONCLUSIVE.
 
-Gemini token usage was not exposed by the current evaluation runner, so AI cost is unavailable.
+When the evaluation user's cart is empty, recommendation dish IDs are checked against the supplied dish dataset using read-only access. When the cart is populated, verification uses cart/menu data. Missing or ambiguous evidence is classified as INCONCLUSIVE rather than being treated as success.
 
-Timestamped evaluation reports are retained under `evaluations/runs/`.
+Semantic constraints requiring interpretation are separately flagged for manual review. They are not claimed as automatically verified.
+
+Gemini token usage was not available to the runner, so AI cost is reported as unavailable rather than estimated.
+
+The evaluation runner avoids placing or cancelling real orders. Timestamped JSON and Markdown reports are retained under `evaluations/runs/`.
 
 ## Deployment
 
@@ -390,20 +406,20 @@ The backend health endpoint has been verified after deployment.
 | Restaurant discovery | Implemented |
 | Menu APIs | Implemented |
 | Cart management | Implemented |
-| Order lifecycle | Implemented |
-| MCP server and required tools | Implemented |
+| Order lifecycle and manual status simulator | Implemented and tested |
+| MCP server and all 8 required tools | Implemented |
+| External MCP client interoperability | Verified; all 8 tools listed |
 | Gemini-powered agent | Implemented |
 | Dietary and allergen guardrails | Implemented |
 | Budget enforcement | Implemented |
 | Explicit order confirmation | Implemented |
 | Visible agent tool activity | Implemented |
 | Production deployment | Live |
-| Automated evaluation runner | Implemented |
-| Semantic evaluation classification | Pending completion |
-| External MCP client validation | Pending verification |
-| Streaming replies | Pending verification |
-| Preference memory | Not verified |
-| Live push order tracking | Not verified |
+| Automated 40-intent evaluation runner | Implemented |
+| Objective evaluation classification | Implemented; inconclusive results retained |
+| Streaming replies | Not implemented |
+| Preference memory | Not implemented |
+| Live push order tracking | Not implemented |
 
 ## AI Usage Log
 
