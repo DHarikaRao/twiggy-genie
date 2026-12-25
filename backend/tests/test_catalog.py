@@ -887,6 +887,8 @@ def test_jain_search_excludes_non_jain_friendly_dishes(
         for dish in dishes
     ] == ["Jain Meal"]
 
+    assert dishes[0]["jain_friendly"] is True
+
 
 def test_authenticated_search_excludes_user_allergens(
     client,

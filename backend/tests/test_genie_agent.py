@@ -52,6 +52,7 @@ def _install_agent_mocks(
     gemini_responses,
     menu_payload=None,
     cart_payload=None,
+    search_payload=None,
 ):
     """Install fake Gemini and MCP clients for agent tests."""
 
@@ -59,6 +60,8 @@ def _install_agent_mocks(
         "gemini": 0,
         "menu": 0,
         "cart": 0,
+        "search": 0,
+        "search_arguments": [],
     }
 
     async def generate_content(**kwargs):
@@ -106,6 +109,20 @@ def _install_agent_mocks(
             return SimpleNamespace(
                 tools=[
                     SimpleNamespace(
+                        name="search_restaurants",
+                        description="Search restaurants",
+                        inputSchema={
+                            "type": "object",
+                            "properties": {
+                                "city": {"type": "string"},
+                                "cuisine": {"type": "string"},
+                                "q": {"type": "string"},
+                                "veg_only": {"type": "boolean"},
+                                "max_price": {"type": "integer"},
+                            },
+                        },
+                    ),
+                    SimpleNamespace(
                         name="get_menu",
                         description="Retrieve a restaurant menu",
                         inputSchema={
@@ -138,6 +155,27 @@ def _install_agent_mocks(
             )
 
         async def call_tool(self, name, arguments):
+            if name == "search_restaurants":
+                calls["search"] += 1
+                calls["search_arguments"].append(
+                    dict(arguments)
+                )
+
+                payload = (
+                    search_payload
+                    if search_payload is not None
+                    else {"restaurants": []}
+                )
+
+                return SimpleNamespace(
+                    isError=False,
+                    content=[
+                        SimpleNamespace(
+                            text=json.dumps(payload)
+                        )
+                    ],
+                )
+
             if name == "get_menu":
                 assert arguments["restaurant_id"] == "R1"
 
@@ -486,6 +524,9 @@ def test_system_instruction_enforces_profile_safety_and_budget_rules():
         "Never relax dietary or allergen restrictions",
         "order-level checkout limit",
         "per-dish search filter",
+        "Jain is a dietary restriction",
+        'Do not pass cuisine="Jain"',
+        "jain_friendly=true",
     ]
 
     for rule in required_rules:
@@ -545,6 +586,7 @@ def test_gemini_tools_include_profile_guidance_and_block_order_actions():
     assert "saved city" in search_declaration.description.lower()
     assert "dietary/allergen profile" in search_declaration.description.lower()
     assert "do not ask for a city" in search_declaration.description.lower()
+
 
 def test_menu_formatter_enforces_restaurant_identity():
     menu_results = [
@@ -675,7 +717,7 @@ def test_menu_request_extractors_handle_common_price_phrases():
     cases = [
         (
             "Show me the menu for Sweet Express 40. "
-            "Only vegetarian dishes costing less than 100.",
+            "Only vegetarian dishes costing less than ₹100.",
             "Sweet Express 40",
             (100.0, False),
         ),
@@ -705,3 +747,109 @@ def test_menu_request_extractors_handle_common_price_phrases():
             genie_agent._extract_requested_price_limit(message)
             == expected_price
         )
+
+
+def test_jain_restaurant_search_returns_mcp_results_to_gemini(
+    monkeypatch,
+):
+    search_payload = {
+        "restaurants": [
+            {
+                "id": "R074",
+                "name": "Desi Kitchen 74",
+                "city": "Mumbai",
+                "rating": 4.5,
+                "safe_dishes_count": 5,
+            },
+            {
+                "id": "R038",
+                "name": "Dosa Point 38",
+                "city": "Mumbai",
+                "rating": 4.4,
+                "safe_dishes_count": 5,
+            },
+        ]
+    }
+
+    function_call_response = SimpleNamespace(
+        function_calls=[
+            SimpleNamespace(
+                name="search_restaurants",
+                args={"city": "Mumbai"},
+            )
+        ],
+        candidates=[
+            SimpleNamespace(
+                content=types.Content(
+                    role="model",
+                    parts=[
+                        types.Part.from_text(
+                            text="Searching for Jain-friendly restaurants."
+                        )
+                    ],
+                )
+            )
+        ],
+    )
+
+    final_response = SimpleNamespace(
+        function_calls=[],
+        text=(
+            "I found Desi Kitchen 74 and Dosa Point 38 "
+            "in Mumbai. Both have Jain-safe options."
+        ),
+    )
+
+    captured_responses = []
+    original_from_function_response = (
+        types.Part.from_function_response
+    )
+
+    def capture_function_response(*, name, response):
+        captured_responses.append(
+            {"name": name, "response": response}
+        )
+        return original_from_function_response(
+            name=name,
+            response=response,
+        )
+
+    monkeypatch.setattr(
+        types.Part,
+        "from_function_response",
+        capture_function_response,
+    )
+
+    calls = _install_agent_mocks(
+        monkeypatch,
+        [function_call_response, final_response],
+        search_payload=search_payload,
+    )
+
+    result = asyncio.run(
+        genie_agent.run_genie_agent(
+            message="Get me a light Jain lunch.",
+            access_token="test-token",
+        )
+    )
+
+    assert calls["search"] == 1
+    assert calls["gemini"] == 2
+
+    search_arguments = calls["search_arguments"][0]
+
+    assert search_arguments.get("city") in (None, "Mumbai")
+    assert search_arguments.get("cuisine") != "Jain"
+    assert search_arguments.get("veg_only") is not True
+
+    assert len(captured_responses) == 1
+    assert captured_responses[0]["name"] == "search_restaurants"
+
+    returned_output = captured_responses[0]["response"]["output"]
+    assert returned_output == search_payload
+
+    assert "Desi Kitchen 74" in result["reply"]
+    assert "Dosa Point 38" in result["reply"]
+
+    assert result["tool_trace"][0]["tool"] == "search_restaurants"
+    assert result["tool_trace"][0]["status"] == "success"

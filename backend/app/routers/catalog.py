@@ -273,6 +273,7 @@ def search_restaurants(
                 "id": dish.id,
                 "name": dish.name,
                 "veg_type": dish.veg_type,
+                "jain_friendly": dish.jain_friendly,
                 "spice_level": dish.spice_level,
                 "price": dish.price,
                 "prep_minutes": dish.prep_minutes,
