@@ -1,4 +1,3 @@
-
 import asyncio
 import json
 from contextlib import asynccontextmanager
@@ -851,5 +850,75 @@ def test_jain_restaurant_search_returns_mcp_results_to_gemini(
     assert "Desi Kitchen 74" in result["reply"]
     assert "Dosa Point 38" in result["reply"]
 
-    assert result["tool_trace"][0]["tool"] == "search_restaurants"
-    assert result["tool_trace"][0]["status"] == "success"
+    assert result["tool_trace"][0] == {
+        "tool": "search_restaurants",
+        "status": "success",
+        "arguments": {
+            "city": "Mumbai",
+        },
+    }
+def test_vague_food_request_is_clarified_without_gemini_or_mcp(
+    monkeypatch,
+):
+    """Vague requests must not trigger AI generation or MCP calls."""
+
+    def unexpected_gemini_call(**kwargs):
+        raise AssertionError(
+            "Gemini must not be called for a vague food request."
+        )
+
+    def unexpected_mcp_call(*args, **kwargs):
+        raise AssertionError(
+            "MCP must not be called for a vague food request."
+        )
+
+    monkeypatch.setattr(
+        genie_agent.genai,
+        "Client",
+        unexpected_gemini_call,
+    )
+
+    monkeypatch.setattr(
+        genie_agent,
+        "streamablehttp_client",
+        unexpected_mcp_call,
+    )
+
+    result = asyncio.run(
+        genie_agent.run_genie_agent(
+            message="something nice",
+            access_token="test-token",
+        )
+    )
+
+    assert "what kind of food or meal" in result["reply"].lower()
+    assert result["tool_trace"] == []
+    assert result["model"] == genie_agent.GEMINI_MODEL
+
+
+def test_vague_request_with_meal_context_is_not_rejected():
+    """A usable meal request should proceed to restaurant discovery."""
+
+    assert genie_agent._is_vague_food_discovery_request(
+        "something nice"
+    )
+
+    assert genie_agent._is_vague_food_discovery_request(
+        "surprise me"
+    )
+
+    assert not genie_agent._is_vague_food_discovery_request(
+        "something nice for lunch"
+    )
+
+    assert not genie_agent._is_vague_food_discovery_request(
+        "suggest something for dinner"
+    )
+
+    assert not genie_agent._is_vague_food_discovery_request(
+        "recommend something Indian"
+    )
+
+    assert not genie_agent._is_vague_food_discovery_request(
+        "Get me a light Jain lunch"
+    )
