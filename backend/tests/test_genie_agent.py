@@ -52,6 +52,7 @@ def _install_agent_mocks(
     menu_payload=None,
     cart_payload=None,
     search_payload=None,
+    view_cart_payload=None,
 ):
     """Install fake Gemini and MCP clients for agent tests."""
 
@@ -60,6 +61,7 @@ def _install_agent_mocks(
         "menu": 0,
         "cart": 0,
         "search": 0,
+        "view_cart": 0,
         "search_arguments": [],
     }
 
@@ -150,6 +152,14 @@ def _install_agent_mocks(
                             "required": ["dish_id"],
                         },
                     ),
+                    SimpleNamespace(
+                        name="view_cart",
+                        description="View the authenticated user's cart",
+                        inputSchema={
+                            "type": "object",
+                            "properties": {},
+                        },
+                    ),
                 ]
             )
 
@@ -200,6 +210,30 @@ def _install_agent_mocks(
                     content=[
                         SimpleNamespace(
                             text=json.dumps(cart_payload)
+                        )
+                    ],
+                )
+
+            if name == "view_cart":
+                calls["view_cart"] += 1
+
+                payload = (
+                    view_cart_payload
+                    if view_cart_payload is not None
+                    else {
+                        "id": None,
+                        "restaurant_id": None,
+                        "items": [],
+                        "item_count": 0,
+                        "total_amount": 0,
+                    }
+                )
+
+                return SimpleNamespace(
+                    isError=False,
+                    content=[
+                        SimpleNamespace(
+                            text=json.dumps(payload)
                         )
                     ],
                 )
@@ -857,6 +891,8 @@ def test_jain_restaurant_search_returns_mcp_results_to_gemini(
             "city": "Mumbai",
         },
     }
+
+
 def test_vague_food_request_is_clarified_without_gemini_or_mcp(
     monkeypatch,
 ):
@@ -921,4 +957,85 @@ def test_vague_request_with_meal_context_is_not_rejected():
 
     assert not genie_agent._is_vague_food_discovery_request(
         "Get me a light Jain lunch"
+    )
+
+
+def test_make_it_two_with_empty_cart_asks_which_dish(
+    monkeypatch,
+):
+    """An empty cart must trigger clarification without another Gemini call."""
+
+    view_cart_response = SimpleNamespace(
+        function_calls=[
+            SimpleNamespace(name="view_cart", args={})
+        ],
+        candidates=[
+            SimpleNamespace(
+                content=SimpleNamespace(
+                    parts=[
+                        SimpleNamespace(
+                            function_call=SimpleNamespace(
+                                name="view_cart",
+                                args={},
+                            )
+                        )
+                    ]
+                )
+            )
+        ],
+    )
+
+    calls = _install_agent_mocks(
+        monkeypatch,
+        [view_cart_response],
+        view_cart_payload={
+            "id": None,
+            "restaurant_id": None,
+            "items": [],
+            "item_count": 0,
+            "total_amount": 0,
+        },
+    )
+
+    result = asyncio.run(
+        genie_agent.run_genie_agent(
+            message="make it two",
+            access_token="test-token",
+        )
+    )
+
+    assert calls["view_cart"] == 1
+    assert calls["gemini"] == 1
+    assert len(result["tool_trace"]) == 1
+
+    assert result["tool_trace"][0] == {
+        "tool": "view_cart",
+        "status": "success",
+    }
+
+    assert "which dish" in result["reply"].lower()
+    assert "empty" in result["reply"].lower()
+
+
+def test_quantity_followup_detector_recognizes_common_phrases():
+    """Recognize quantity changes without guessing which item is intended."""
+
+    assert genie_agent._is_ambiguous_quantity_followup(
+        "make it two"
+    )
+
+    assert genie_agent._is_ambiguous_quantity_followup(
+        "make it 2"
+    )
+
+    assert genie_agent._is_ambiguous_quantity_followup(
+        "double it"
+    )
+
+    assert genie_agent._is_ambiguous_quantity_followup(
+        "double that"
+    )
+
+    assert not genie_agent._is_ambiguous_quantity_followup(
+        "show me two restaurants"
     )
