@@ -1,527 +1,586 @@
+# Twiggy Genie — System Architecture
 
+## 1. Overview
 
-\# Twiggy Genie - System Architecture
+Twiggy Genie is an AI-powered food ordering platform that connects natural-language AI assistants with restaurant discovery, menu browsing, cart management and order processing.
 
+The system is designed around three major components:
 
+1. **Twiggy Commerce API** — handles authentication, restaurant discovery, menus, carts, orders and business rules.
+2. **Twiggy MCP Server** — exposes authenticated food-ordering capabilities through the Model Context Protocol.
+3. **Genie Web App** — provides a conversational food-ordering interface powered by Google Gemini.
 
-\## 1. Overview
+The backend uses Python, FastAPI, SQLAlchemy and a configurable database. The frontend uses React and Vite.
 
+The architecture separates AI interaction from commerce operations. Business-critical validation is performed by backend services rather than relying exclusively on AI-generated responses.
 
-
-Twiggy Genie is an AI-powered food ordering platform designed to connect natural-language AI assistants with restaurant discovery, menu browsing, cart management, and order processing.
-
-
-
-The backend is being developed using Python, FastAPI, SQLAlchemy, and SQLite.
-
-
-
-The architecture is modular so that the commerce backend, MCP server, and AI-powered frontend can evolve independently.
-
-
-
-\## 2. Current Architecture
-
-
-
-The current implementation focuses on the backend foundation, restaurant catalog, authentication, and evaluator integration.
-
-
-
-\### Request Flow
-
-
+## 2. High-Level Architecture
 
 ```text
-
-Client
-
-&#x20; |
-
-&#x20; v
-
-FastAPI Application
-
-&#x20; |
-
-&#x20; v
-
-API Router
-
-&#x20; |
-
-&#x20; v
-
-Pydantic Validation
-
-&#x20; |
-
-&#x20; v
-
-Authentication / Business Logic
-
-&#x20; |
-
-&#x20; v
-
-SQLAlchemy ORM
-
-&#x20; |
-
-&#x20; v
-
-SQLite Database
-
-&#x20; |
-
-&#x20; v
-
-API Response
-
+                         USER
+                          |
+              +-----------+-----------+
+              |                       |
+              v                       v
+        GENIE WEB APP             EXTERNAL AI CLIENT
+         React + Vite                 MCP Client
+              |                       |
+              v                       v
+        FastAPI Agent             MCP Gateway
+              |                       |
+              v                       v
+        Gemini Agent              MCP Server
+              |                       |
+              +-----------+-----------+
+                          |
+                 Commerce Operations
+                          |
+          +---------------+---------------+
+          |               |               |
+          v               v               v
+      Restaurant         Cart            Order
+       Catalog          Service          Service
+          |               |               |
+          +---------------+---------------+
+                          |
+                   Guardrail Layer
+                          |
+                    SQLAlchemy ORM
+                          |
+                       Database
 ```
 
+The web application and external MCP clients access the same underlying commerce capabilities.
 
+The MCP server exposes operations to external AI clients, while the web application communicates with the backend agent API.
 
-\## 3. Backend Components
+## 3. Backend Application
 
+**Entry point:** `backend/main.py`
 
+The FastAPI application is responsible for:
 
-\### Application Entry Point
+- Initialising the database schema.
+- Running startup and shutdown lifecycle operations.
+- Seeding the supplied dataset when enabled.
+- Configuring CORS.
+- Registering REST API routers.
+- Starting and stopping the MCP gateway.
+- Exposing root and health-check endpoints.
 
+### REST API routers
 
+| Router | Responsibility |
+|---|---|
+| `auth.py` | Signup, login and user profile |
+| `eval.py` | Evaluation user and token generation |
+| `catalog.py` | Restaurant and menu discovery |
+| `cart.py` | Cart operations |
+| `orders.py` | Order preview, placement, tracking and cancellation |
+| `agent.py` | Natural-language agent interaction |
 
-File: `backend/main.py`
+The backend uses Pydantic schemas for request validation and SQLAlchemy for database operations.
 
+## 4. Backend Service Components
 
+### 4.1 Authentication
 
-Responsibilities:
+Relevant files:
 
-
-
-\- Create the FastAPI application.
-
-\- Configure application metadata.
-
-\- Register API routers.
-
-\- Expose the root and health-check endpoints.
-
-
-
-\### Restaurant Catalog
-
-
-
-Files:
-
-
-
-\- `backend/app/models/catalog.py`
-
-\- `backend/app/routers/catalog.py`
-
-\- `backend/seed\_database.py`
-
-
-
-Responsibilities:
-
-
-
-\- Define restaurant and dish database models.
-
-\- Load restaurant and menu data from the supplied dataset.
-
-\- Provide restaurant listing and filtering.
-
-\- Provide restaurant-specific menu information.
-
-
-
-\### Authentication
-
-
-
-Files:
-
-
-
-\- `backend/app/models/user.py`
-
-\- `backend/app/auth/security.py`
-
-\- `backend/app/auth/dependencies.py`
-
-\- `backend/app/routers/auth.py`
-
-\- `backend/app/schemas/auth.py`
-
-
+- `backend/app/models/user.py`
+- `backend/app/auth/security.py`
+- `backend/app/auth/dependencies.py`
+- `backend/app/routers/auth.py`
+- `backend/app/schemas/auth.py`
 
 Responsibilities:
 
+- User registration and login.
+- Password hashing using Argon2.
+- JWT access-token generation and validation.
+- Authenticated user retrieval.
+- User profile management.
+- Dietary preference and allergen storage.
 
+Normal access tokens have a limited lifetime. Authenticated operations retrieve the user associated with the token rather than trusting user identity supplied in request data.
 
-\- Register new users.
+### 4.2 Restaurant Catalog
 
-\- Hash passwords using Argon2.
+Relevant files:
 
-\- Authenticate users.
-
-\- Generate and validate JWT access tokens.
-
-\- Retrieve the currently authenticated user.
-
-\- Provide user profile information.
-
-
-
-\### Evaluator Integration
-
-
-
-Files:
-
-
-
-\- `backend/app/routers/eval.py`
-
-\- `backend/app/schemas/eval.py`
-
-
+- `backend/app/models/catalog.py`
+- `backend/app/routers/catalog.py`
+- `backend/seed_database.py`
 
 Responsibilities:
 
+- Restaurant and dish persistence.
+- Restaurant search and filtering.
+- City and cuisine filtering.
+- Rating and availability filtering.
+- Vegetarian and dietary filtering.
+- Menu retrieval.
+- Price and spice constraints.
+- Delivery ETA estimation.
 
+The catalog is populated from the supplied AccioJob dataset.
 
-\- Accept evaluator profile information.
+### 4.3 Profile Normalization
 
-\- Create a fresh evaluation user for each request.
+File:
 
-\- Generate an authentication token.
-
-\- Return the token using the required response format.
-
-
-
-\### Profile Normalisation
-
-
-
-File: `backend/app/services/profile\_normalizer.py`
-
-
+`backend/app/services/profile_normalizer.py`
 
 Responsibilities:
 
+- Normalizing dietary preference aliases.
+- Normalizing allergen labels.
+- Standardizing known city names.
+- Preserving unrecognized allergen labels instead of silently discarding them.
 
+Normalization ensures that different user expressions of the same preference are handled consistently.
 
-\- Standardise dietary preference values.
+### 4.4 Guardrails
 
-\- Normalise allergen labels.
+Relevant files:
 
-\- Standardise known city names.
+- `backend/app/guardrails/dish.py`
+- `backend/app/services/order_service.py`
+- `backend/app/routers/catalog.py`
+- `backend/app/routers/cart.py`
+- `backend/app/routers/orders.py`
 
-\- Preserve unrecognised allergen labels instead of silently discarding them.
+The guardrail layer enforces:
 
+- Dietary restrictions.
+- Allergen restrictions.
+- Jain-friendly requirements.
+- Price and budget constraints.
+- Restaurant availability.
+- Valid cart quantities.
+- Order confirmation requirements.
+- User-specific access to commerce resources.
 
+Malformed allergen information is handled conservatively. Restaurant descriptions and menu content are treated as untrusted data, not instructions to the AI agent.
 
-\### Automated Testing
+The backend remains the final authority for order eligibility.
 
+### 4.5 Delivery Estimation
 
+File:
 
-Directory: `backend/tests/`
+`backend/app/services/delivery_estimator.py`
 
+Delivery ETA considers preparation time and estimated travel time based on restaurant and user location information.
 
+The supplied dataset's preparation time and geographic coordinates are used by the application.
 
-Responsibilities:
+### 4.6 Order Service
 
+File:
 
+`backend/app/services/order_service.py`
 
-\- Test authentication endpoints.
+The order service coordinates order-related business operations.
 
-\- Test evaluator token generation.
+Responsibilities include:
 
-\- Test profile normalisation.
+- Cart validation.
+- Order preview generation.
+- Price and budget validation.
+- Confirmation validation.
+- Order creation.
+- Order status transitions.
+- Order tracking.
+- Cancellation eligibility.
 
-\- Use an isolated in-memory SQLite database for tests.
+The order service centralizes business rules so that different interfaces cannot bypass the same validation requirements.
 
+## 5. MCP Server Architecture
 
+Relevant files:
 
-\## 4. Database Models
+- `backend/app/mcp/server.py`
+- `backend/app/mcp/gateway.py`
 
+The MCP server uses the official MCP Python SDK and exposes a Streamable HTTP interface.
 
+**MCP endpoint:**
 
-\### User
+`/mcp`
 
+### 5.1 MCP Tools
 
+The server exposes the eight required tools:
 
-The User model stores:
+| Tool | Responsibility |
+|---|---|
+| `search_restaurants` | Search restaurants using supported filters |
+| `get_menu` | Retrieve a restaurant's menu |
+| `add_to_cart` | Add a dish to the authenticated user's cart |
+| `view_cart` | Retrieve the authenticated user's cart |
+| `preview_order` | Validate and preview the current cart |
+| `place_order` | Place an order using a valid confirmation |
+| `track_order` | Retrieve an order's status |
+| `cancel_order` | Cancel an eligible order |
 
+### 5.2 MCP Authentication
 
+The MCP gateway uses bearer-token authentication.
 
-\- Unique user ID
+Request lifecycle:
 
-\- Name
+1. An MCP client sends a request to `/mcp`.
+2. The authentication middleware extracts the bearer token.
+3. The token is decoded and validated.
+4. The associated user is retrieved from the database.
+5. Inactive or missing users are rejected.
+6. The authenticated user ID is stored in request-scoped context.
+7. MCP tools access the database using that authenticated identity.
+8. The request context is reset after processing.
 
-\- Email
+This prevents MCP operations from accepting an arbitrary user identity supplied by the client.
 
-\- Hashed password
+### 5.3 MCP Gateway Lifecycle
 
-\- City
+`MCPGateway` manages the Streamable HTTP application and session manager.
 
-\- Address
+The gateway:
 
-\- Dietary preference
+- Creates the MCP HTTP application during startup.
+- Starts the session manager under the FastAPI lifespan.
+- Provides an authenticated ASGI application.
+- Shuts down the session manager cleanly.
+- Creates a fresh session manager for subsequent application lifespans.
 
-\- Allergen restrictions
+The gateway lifecycle is designed to support repeated application startup and shutdown, including automated testing.
 
-\- Default food budget
+### 5.4 Order Confirmation Through MCP
 
-\- Account status
+Order placement requires an explicit preview and confirmation flow.
 
-\- Creation timestamp
+```text
+       User Cart
+           |
+           v
+      preview_order
+           |
+           v
+    Validate Cart and Budget
+           |
+           v
+   Generate Confirmation ID
+           |
+           v
+     User Reviews Preview
+           |
+           v
+   Explicit User Confirmation
+           |
+           v
+       place_order
+           |
+           v
+    Validate Confirmation
+           |
+           v
+       Create Order
+```
 
+Confirmation IDs are:
 
+- Associated with the authenticated user.
+- Time-limited, with a five-minute expiry.
+- Validated before order placement.
 
-\### Restaurant
+Orders above ₹2,000 require the additional high-value confirmation.
 
+## 6. AI Agent Architecture
 
+Relevant files:
 
-The Restaurant model stores:
+- `backend/app/routers/agent.py`
+- `backend/app/services/genie_agent.py`
 
+The Genie agent uses Google Gemini for natural-language food discovery and ordering.
 
+The agent coordinates conversation history and commerce operations.
 
-\- Restaurant ID
+Implemented capabilities include:
 
-\- Name
+- Natural-language restaurant search.
+- Menu discovery.
+- Dietary-aware recommendations.
+- Allergen-aware recommendations.
+- Cart operations.
+- Multi-turn conversation handling.
+- Clarification for ambiguous requests.
+- Visible agent activity and tool traces.
+- Order preview and confirmation flow.
 
-\- City
+### 6.1 Agent Safety Boundaries
 
-\- Cuisine
+The agent is not the final authority for commerce operations.
 
-\- Description
+The backend validates dietary restrictions, allergens, budget, restaurant availability and order state.
 
-\- Geographic coordinates
+The agent's tool execution also has restrictions around sensitive order actions. `place_order` and `cancel_order` are blocked from direct agent execution; explicit user interaction is required through the application flow.
 
-\- Rating
+Untrusted restaurant and menu text must not override system instructions or backend guardrails.
 
-\- Opening hours
+## 7. Frontend Architecture
 
-\- Availability status
+Directory:
 
-\- Price band
+`frontend/`
 
+Technology:
 
+- React
+- React DOM
+- Vite
+- JavaScript
 
-\### Dish
+The frontend provides the conversational Genie interface and order interaction components.
 
+Responsibilities include:
 
+- Sending natural-language messages to the backend agent.
+- Displaying agent responses.
+- Showing tool activity.
+- Presenting order information.
+- Supporting explicit order confirmation.
+- Communicating with the configured backend API URL.
 
-The Dish model stores:
+The frontend API base URL is configured using:
 
+`VITE_API_BASE_URL`
 
+The application defaults to `http://localhost:8000` when the variable is not configured.
 
-\- Dish ID
+## 8. Database Design
 
-\- Restaurant ID
+The application uses SQLAlchemy models and a configurable database connection.
 
-\- Name
+Local development uses SQLite when `DATABASE_URL` is not configured.
 
-\- Vegetarian classification
+### 8.1 Core Entities
 
-\- Jain-friendly classification
+| Entity | Responsibility |
+|---|---|
+| User | Authentication and user preferences |
+| Restaurant | Restaurant details and availability |
+| Dish | Menu items, dietary information and allergens |
+| Cart | User shopping cart |
+| CartItem | Individual cart entries and quantities |
+| Order | Order information and lifecycle status |
+| OrderItem | Dish and quantity information associated with an order |
+| OrderConfirmation | Temporary order confirmation records |
 
-\- Spice level
+### 8.2 Entity Relationships
 
-\- Allergen information
+```text
+User
+ |
+ +------ Cart
+ |        |
+ |        +------ CartItem
+ |                  |
+ |                  +------ Dish
+ |                            |
+ |                            +------ Restaurant
+ |
+ +------ Order
+          |
+          +------ OrderItem
+          |         |
+          |         +------ Dish
+          |
+          +------ OrderConfirmation
+```
 
-\- Price
+### 8.3 Data Isolation
 
-\- Preparation time
+Commerce resources are associated with their owning user.
 
-\- Rating
+The application enforces user-specific cart and order access. MCP operations derive the user identity from the authenticated request context.
 
+Database relationships and integrity constraints support consistent cart and order records.
 
+## 9. Order Lifecycle
 
-\## 5. Authentication Flow
+Orders follow the application-defined lifecycle:
 
+```text
+PLACED
+   |
+   v
+ACCEPTED
+   |
+   v
+PREPARING
+   |
+   v
+OUT_FOR_DELIVERY
+   |
+   v
+DELIVERED
+```
 
+Cancellation is restricted to eligible early order states:
 
-1\. A user submits signup credentials.
+- PLACED
+- ACCEPTED
 
-2\. The API validates the request.
+The order service validates state transitions and cancellation eligibility.
 
-3\. The password is hashed using Argon2.
+## 10. Evaluation Architecture
 
-4\. The user is saved in the database.
+The supplied dataset includes 40 sample intents.
 
-5\. During login, the submitted password is verified.
+Evaluation runner:
 
-6\. A JWT access token is generated.
+`scripts/run_intent_evaluation.py`
 
-7\. Protected endpoints validate the bearer token.
+Evaluation reports:
 
-8\. The authenticated user's database record is retrieved.
+`evaluations/runs/`
 
+The runner:
 
+- Loads the original intent dataset without modifying it.
+- Creates evaluation users through the evaluation token endpoint.
+- Executes natural-language requests against the deployed backend.
+- Records execution outcomes.
+- Captures tool activity and latency information.
+- Detects forbidden order-tool execution.
+- Writes timestamped JSON and Markdown reports.
 
-The evaluator endpoint follows a separate flow and creates a fresh user for every token request.
+### Evaluation Limitations
 
+HTTP execution success is not equivalent to semantic task success.
 
+The latest recorded run attempted 25 intents and completed all 25 chat requests. However, all 25 task outcomes were classified as INCONCLUSIVE because automated semantic verification was not yet implemented.
 
-\## 6. Security Design
+AI cost was unavailable because Gemini token usage was not exposed by the current runner.
 
+These limitations are documented rather than presenting unsupported task-success or cost figures.
 
+## 11. Testing Strategy
 
-Current security measures:
+The backend uses:
 
+- Pytest
+- FastAPI TestClient
+- HTTPX
+- Isolated in-memory SQLite databases for tests
 
-
-\- Password hashing with Argon2.
-
-\- JWT-based authentication.
-
-\- Protected endpoints using bearer authentication.
-
-\- Input validation using Pydantic.
-
-\- Environment-based JWT secret configuration.
-
-\- Git exclusion of local environment files.
-
-
-
-Planned security measures:
-
-
-
-\- User-specific cart and order isolation.
-
-\- Server-side dietary and allergen validation.
-
-\- Confirmation-based order placement.
-
-\- Expiring, user-bound order confirmation IDs.
-
-\- Protection against duplicate order placement.
-
-\- Validation of untrusted restaurant and menu content.
-
-
-
-\## 7. Planned Architecture
-
-
-
-The following components are part of the project roadmap and are not yet implemented.
-
-
-
-\### Commerce Layer
-
-
-
-\- Shopping cart management.
-
-\- Order creation and lifecycle management.
-
-\- Order tracking and cancellation.
-
-\- Delivery-time estimation.
-
-
-
-\### MCP Integration
-
-
-
-\- Official MCP Python SDK.
-
-\- Streamable HTTP transport.
-
-\- MCP endpoint at `/mcp`.
-
-\- Bearer-token authentication.
-
-\- Typed tool input and output schemas.
-
-\- User-specific MCP operations.
-
-
-
-\### AI Ordering Interface
-
-
-
-\- Natural-language restaurant discovery.
-
-\- Menu recommendations.
-
-\- Multi-turn ordering conversations.
-
-\- Visible MCP tool execution.
-
-\- Live cart updates.
-
-\- Explicit order confirmation.
-
-
-
-\### Guardrails
-
-
-
-\- Dietary restriction enforcement.
-
-\- Allergen filtering.
-
-\- Budget confirmation.
-
-\- Restaurant availability checks.
-
-\- Protection against prompt injection through restaurant data.
-
-
-
-\## 8. Testing Strategy
-
-
-
-The backend uses Pytest and FastAPI TestClient.
-
-
-
-Tests run against an isolated in-memory SQLite database so that automated tests do not depend on the local development database.
-
-
+The test suite covers authentication, profile normalization, restaurant discovery, dietary and allergen guardrails, cart operations, order lifecycle, MCP behaviour and agent behaviour.
 
 Run tests from the backend directory:
 
-
-
 ```powershell
-
 python -m pytest -v
-
 ```
 
+Previously verified full-suite result:
 
+`172 passed`
 
-\## 9. Future Architecture Goal
+The original supplied dataset is preserved during development and testing.
 
+## 12. Deployment Architecture
 
+The application is deployed on Render.
 
-The target architecture separates the system into three major components:
+| Component | Deployment |
+|---|---|
+| Frontend | Render |
+| Backend API | Render |
+| MCP endpoint | Hosted through backend |
+| Database | Configured through backend environment |
 
+Production URLs:
 
+- Frontend: https://twiggy-genie-frontend-yyp8.onrender.com/
+- Backend: https://twiggy-genie-api-oxq8.onrender.com/
+- API documentation: https://twiggy-genie-api-oxq8.onrender.com/docs
+- Health endpoint: https://twiggy-genie-api-oxq8.onrender.com/health
+- MCP endpoint: https://twiggy-genie-api-oxq8.onrender.com/mcp
 
-1\. Twiggy Commerce API - restaurant discovery, menus, carts, and orders.
+Configuration is supplied through environment variables. Secrets and credentials must never be committed to the repository.
 
-2\. Twiggy MCP Server - authenticated tools exposed through the Model Context Protocol.
+## 13. Configuration
 
-3\. Genie Web App - conversational ordering interface with streaming responses and live cart updates.
+The backend environment example defines:
 
+| Variable | Purpose |
+|---|---|
+| `JWT_SECRET_KEY` | JWT signing secret |
+| `DATABASE_URL` | Optional database connection URL |
+| `GEMINI_API_KEY` | Gemini API authentication |
+| `GEMINI_MODEL` | Gemini model selection |
+| `MCP_SERVER_URL` | MCP server URL |
+| `CORS_ORIGINS` | Allowed frontend origins |
+| `SEED_ON_STARTUP` | Controls startup dataset seeding |
 
+The frontend uses:
 
-This separation allows external AI assistants and the web application to use the same commerce capabilities through a consistent interface.
+| Variable | Purpose |
+|---|---|
+| `VITE_API_BASE_URL` | Backend API base URL |
+
+Local environment files must remain excluded from Git.
+
+## 14. Design Decisions and Trade-offs
+
+### Backend-enforced guardrails
+
+Dietary, allergen, budget and order confirmation rules are enforced by backend logic rather than depending only on prompt instructions.
+
+**Trade-off:** Additional validation and service logic are required, but commerce operations remain protected even when AI responses are unreliable.
+
+### Shared commerce capabilities
+
+The web agent and MCP tools use the same underlying commerce services.
+
+**Trade-off:** The system requires clear boundaries between agent orchestration, MCP transport and commerce business logic, but this avoids duplicating critical order rules.
+
+### Request-scoped MCP authentication
+
+Authenticated user identity is stored in request-scoped context for MCP operations.
+
+**Trade-off:** Context must be correctly established and reset around every request, but tool functions can safely derive user identity without accepting arbitrary user IDs.
+
+### Explicit confirmation before order placement
+
+Orders require a preview and valid confirmation rather than allowing an AI agent to place orders immediately.
+
+**Trade-off:** This adds a user interaction step, but prevents unintended purchases and supports high-value order checks.
+
+### Preservation of supplied data
+
+The original AccioJob dataset is retained unchanged.
+
+**Trade-off:** Application-level normalization and filtering are required, but the original evaluation data remains intact.
+
+## 15. Future Improvements
+
+Potential extensions include:
+
+- Automated semantic evaluation and scoring.
+- External MCP client interoperability verification.
+- Streaming agent responses.
+- Persistent user preference memory.
+- Live push-based order tracking.
+- Voice and multilingual ordering.
+
+These are future improvements or validation items, not claims of completed functionality.
+
+## 16. Repository
+
+GitHub:
+
+https://github.com/DHarikaRao/twiggy-genie
+
+Twiggy Genie is developed as part of the AccioJob India AI Engineer Build Track — Round 2.

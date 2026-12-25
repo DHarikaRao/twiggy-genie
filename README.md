@@ -1,136 +1,267 @@
-
 # Twiggy Genie
 
 **Order food from any AI assistant, over MCP.**
 
-Twiggy Genie is an AI-powered food ordering platform that enables users to discover restaurants, explore menus, manage carts, and place orders through natural-language AI assistants.
+Twiggy Genie is an AI-powered food ordering platform built for the AccioJob India AI Engineer Build Track – Round 2. It allows users to discover restaurants, explore menus, manage carts, and place orders using natural-language conversations.
+
+The project consists of three major components:
+
+1. **Twiggy Commerce API** – restaurant discovery, menus, carts, orders, authentication and order lifecycle.
+2. **Twiggy MCP Server** – authenticated Model Context Protocol tools for external AI assistants.
+3. **Genie Web App** – a conversational food-ordering interface powered by Gemini.
 
 ## Project Information
 
-- Program: AccioJob India - AI Engineer Build Track
-- Status: In Development
-- Development Period: December 2026
-- Repository: https://github.com/DHarikaRao/twiggy-genie
-
-## Project Goals
-
-- Discover restaurants and explore their menus.
-- Support user-specific dietary preferences and restrictions.
-- Manage shopping carts and food orders.
-- Connect AI assistants through the Model Context Protocol (MCP).
-- Require explicit user confirmation before placing orders.
-- Enforce server-side dietary and allergen safety checks.
-- Provide order tracking through an AI-powered interface.
+| Item | Details |
+|---|---|
+| Program | AccioJob India – AI Engineer Build Track |
+| Project | Twiggy Genie |
+| Development period | December 2026 |
+| Repository | https://github.com/DHarikaRao/twiggy-genie |
+| Live frontend | https://twiggy-genie-frontend-yyp8.onrender.com/ |
+| Live backend | https://twiggy-genie-api-oxq8.onrender.com/ |
+| API documentation | https://twiggy-genie-api-oxq8.onrender.com/docs |
+| Health check | https://twiggy-genie-api-oxq8.onrender.com/health |
 
 ## Technology Stack
 
 | Component | Technology |
 |---|---|
-| Programming Language | Python 3.11 |
-| Backend Framework | FastAPI |
-| Database | SQLite |
+| Language | Python 3.11 |
+| Backend | FastAPI |
 | ORM | SQLAlchemy |
+| Database | SQLite locally; deployment database configured through environment settings |
 | Authentication | JWT |
-| Password Hashing | Argon2 |
-| Data Validation | Pydantic |
-| Automated Testing | Pytest |
-| HTTP Testing | HTTPX |
-| MCP Integration | Planned |
-| Frontend | Planned |
+| Password hashing | Argon2 |
+| Validation | Pydantic |
+| AI model integration | Google Gemini |
+| MCP integration | Official MCP Python SDK |
+| Frontend | React, Vite |
+| Testing | Pytest, HTTPX |
+| Deployment | Render |
+| CI | GitHub Actions |
+
+## Architecture Overview
+
+```text
+                   USER
+                    |
+          +---------+----------+
+          |                    |
+          v                    v
+     GENIE WEB APP       EXTERNAL AI CLIENT
+      React + Vite          MCP Client
+          |                    |
+          v                    v
+     Gemini Agent         MCP /mcp
+          |                    |
+          +---------+----------+
+                    |
+             MCP Tool Layer
+                    |
+        +-----------+-----------+
+        |           |           |
+        v           v           v
+     Restaurant   Cart       Order
+      Search     Tools       Tools
+        |           |           |
+        +-----------+-----------+
+                    |
+              FastAPI Backend
+                    |
+             SQLAlchemy ORM
+                    |
+                 Database
+```
+
+Both Genie and external MCP clients use the same commerce capabilities. Authentication and server-side validation are enforced by the backend.
+
+For more details, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Implemented Features
 
-### Backend Foundation
+### 1. Authentication and User Profiles
 
-- [x] Project structure and dataset integration
-- [x] Restaurant listing API
-- [x] Restaurant menu API
-- [x] SQLite database integration
-- [x] SQLAlchemy models
+- User signup and login.
+- JWT-based authentication.
+- Argon2 password hashing.
+- Authenticated profile retrieval.
+- User-specific dietary preferences.
+- Allergen restrictions.
+- City, address and default budget support.
+- Profile normalization for supported diet, allergen and city aliases.
+- Evaluation token endpoint that creates a fresh evaluation user.
 
-### Authentication and User Profiles
+### 2. Restaurant and Menu APIs
 
-- [x] User signup
-- [x] User login
-- [x] Secure password hashing using Argon2
-- [x] JWT-based authentication
-- [x] Authenticated user profile endpoint
-- [x] Dietary preference support
-- [x] Allergen preference support
-- [x] Profile data normalisation
+- Restaurant discovery and search.
+- City and cuisine filters.
+- Vegetarian and dietary filtering.
+- Rating, price, spice and delivery ETA filters.
+- Restaurant availability and closed-status handling.
+- Restaurant-specific menu retrieval.
+- Delivery ETA calculation using preparation time and distance-based travel estimation.
+- Jain-friendly dish information.
 
-### Evaluator Integration
+### 3. Cart and Order Management
 
-- [x] Evaluator token endpoint
-- [x] Fresh user creation for every evaluator token request
-- [x] JWT token generation for evaluator users
-- [x] Evaluator token authentication
+- Authenticated user-specific carts.
+- Add, update and remove cart items.
+- Quantity validation.
+- Cart totals.
+- Order preview.
+- Confirmation-based order placement.
+- Order tracking.
+- Order cancellation.
+- Order lifecycle simulation:
 
-### Testing and Development
+```text
+PLACED
+   |
+   v
+ACCEPTED
+   |
+   v
+PREPARING
+   |
+   v
+OUT_FOR_DELIVERY
+   |
+   v
+DELIVERED
+```
 
-- [x] Automated authentication tests
-- [x] Evaluator endpoint tests
-- [x] Profile normalisation tests
-- [x] Backend CI workflow
-- [x] Environment variable example file
+- Cancellation restrictions based on order status.
+- High-value order confirmation above ₹2,000.
 
-### Upcoming Features
+### 4. MCP Server
 
-- [ ] Cart management
-- [ ] Order management and lifecycle
-- [ ] Order tracking and cancellation
-- [ ] Server-side safety guardrails
-- [ ] MCP server integration
-- [ ] Authenticated MCP tools
-- [ ] AI-powered ordering interface
-- [ ] Evaluation framework
-- [ ] Deployment
+The remote MCP server exposes the following required tools:
+
+| Tool | Purpose |
+|---|---|
+| `search_restaurants` | Discover restaurants using filters |
+| `get_menu` | Retrieve restaurant menus |
+| `add_to_cart` | Add dishes to the authenticated user's cart |
+| `view_cart` | Retrieve cart contents |
+| `preview_order` | Preview an order and obtain a confirmation ID |
+| `place_order` | Place an order using a valid confirmation ID |
+| `track_order` | Retrieve order status |
+| `cancel_order` | Cancel an eligible order |
+
+MCP implementation includes:
+
+- Streamable HTTP transport.
+- Remote endpoint at `/mcp`.
+- Bearer-token authentication.
+- Typed tool input schemas.
+- Per-user data access.
+- Server-side validation.
+- Expiring order confirmation IDs.
+- Explicit confirmation before order placement.
+
+Order placement must use a valid, unexpired confirmation generated by the preview operation.
+
+### 5. Genie AI Agent
+
+Genie supports natural-language food discovery and ordering using Gemini and the MCP tool layer.
+
+Implemented capabilities include:
+
+- Restaurant and menu discovery.
+- Dietary and allergen-aware recommendations.
+- Natural-language cart operations.
+- Multi-turn conversation history.
+- Clarification for ambiguous requests.
+- Visible agent activity and tool traces.
+- Cart preview before ordering.
+- Explicit user confirmation before order placement.
+- Protection against instructions embedded in untrusted restaurant data.
+
+### 6. Server-Side Guardrails
+
+Safety restrictions are implemented in application logic, not only in the AI prompt.
+
+Implemented protections include:
+
+- Allergen filtering.
+- Dietary restriction enforcement.
+- Jain-friendly filtering.
+- Budget validation.
+- High-value confirmation.
+- Closed-restaurant ordering restrictions.
+- Malformed allergen data fails closed.
+- User-specific cart and order access.
+- Protection against prompt injection in restaurant descriptions and menu content.
+
+The supplied dataset is preserved as provided. Safety and filtering behaviour is implemented in application layers.
+
+## Dataset
+
+Twiggy Genie uses the supplied AccioJob dataset.
+
+| Dataset entity | Count |
+|---|---:|
+| Restaurants | 120 |
+| Dishes | 3,000 |
+| Sample intents | 40 |
+
+The dataset contains restaurant and dish information including city, cuisine, dietary classification, Jain-friendly classification, allergens, price, preparation time, ratings and location.
+
+Supported cities:
+
+- Bengaluru
+- Chennai
+- Delhi
+- Hyderabad
+- Mumbai
+- Pune
+
+The original dataset files are preserved without modification.
 
 ## Local Setup
 
-### 1. Clone the Repository
+### Prerequisites
 
-```bash
+- Python 3.11
+- Node.js and npm
+- Git
+
+### 1. Clone the repository
+
+```powershell
 git clone https://github.com/DHarikaRao/twiggy-genie.git
 cd twiggy-genie
 ```
 
-### 2. Create a Virtual Environment
+### 2. Create a Python virtual environment
 
 ```powershell
 python -m venv backend/venv
 ```
 
-### 3. Activate the Virtual Environment
-
-For Windows PowerShell:
+### 3. Activate the environment
 
 ```powershell
 .\backend\venv\Scripts\Activate.ps1
 ```
 
-### 4. Install Dependencies
+### 4. Install backend dependencies
 
 ```powershell
 cd backend
 pip install -r requirements.txt
 ```
 
-### 5. Configure Environment Variables
+### 5. Configure environment variables
 
-Create a `.env` file inside the `backend` directory.
+Use the repository's `backend/.env.example` as the source of truth for required configuration.
 
-Use `.env.example` as a reference and configure:
+Create a local `backend/.env` file and provide your own valid secrets and API credentials.
 
-```env
-JWT_SECRET_KEY=your-secure-secret-key
-```
+Never commit `.env` files, passwords, API keys or JWT secrets.
 
-Use a strong, randomly generated secret in your local environment.
-
-Never commit your actual `.env` file or expose secret keys.
-
-### 6. Start the Backend Server
+### 6. Start the backend
 
 From the `backend` directory:
 
@@ -138,87 +269,172 @@ From the `backend` directory:
 uvicorn main:app --reload
 ```
 
-The backend will run at:
+Backend development URL:
 
+```text
 http://127.0.0.1:8000
+```
 
-### API Documentation
+### 7. Start the frontend
 
-- Swagger UI: http://127.0.0.1:8000/docs
-- OpenAPI Schema: http://127.0.0.1:8000/openapi.json
-- Health Check: http://127.0.0.1:8000/health
+Open a second terminal:
 
-## Running Automated Tests
+```powershell
+cd frontend
+npm install
+npm run dev
+```
 
-From the `backend` directory:
+Use the local URL printed by Vite.
+
+Configure the frontend API base URL using the frontend environment example and point it to the backend.
+
+## Evaluation Token
+
+The evaluator endpoint is:
+
+```http
+POST /api/eval/token
+```
+
+Example request:
+
+```json
+{
+  "diet": "veg",
+  "allergens": ["peanut"],
+  "city": "Hyderabad",
+  "budget": 500
+}
+```
+
+The endpoint creates a fresh evaluation user and returns a bearer token in the `token` response field.
+
+Example response structure:
+
+```json
+{
+  "token": "<generated-token>"
+}
+```
+
+Use the returned token as the Bearer token when accessing authenticated API and MCP operations.
+
+Do not publish generated tokens or real credentials in documentation, screenshots or Git history.
+
+For manual testing, users can also create an account through the signup endpoint and authenticate through login.
+
+## Running Tests
+
+From the backend directory:
 
 ```powershell
 python -m pytest -v
 ```
 
-The current automated test suite covers:
+**Previously verified backend test result:** 172 passed.
 
-- User registration and duplicate email validation
-- User login and authentication
-- Authenticated profile retrieval
-- Evaluator token generation
-- Fresh evaluator user creation
-- Evaluator token authentication
-- Dietary preference normalisation
-- Allergen normalisation
-- City normalisation
+The automated suite covers authentication, profile normalization, catalog filtering, dietary and allergen guardrails, cart operations, order lifecycle, MCP functionality and agent behaviour.
 
-## Project Structure
+The latest production deployment was also checked through the health endpoint, which returned a healthy service response.
 
-```text
-twiggy-genie/
-|
-|-- backend/
-|   |-- app/
-|   |   |-- auth/
-|   |   |-- guardrails/
-|   |   |-- mcp/
-|   |   |-- models/
-|   |   |-- routers/
-|   |   |-- schemas/
-|   |   |-- services/
-|   |
-|   |-- tests/
-|   |-- main.py
-|   |-- requirements.txt
-|   |-- seed_database.py
-|
-|-- dataset/
-|-- evaluations/
-|-- scripts/
-|-- frontend/
-|
-|-- .github/
-|   |-- workflows/
-|
-|-- README.md
-|-- ARCHITECTURE.md
-|-- .gitignore
-```
+## Evaluation Framework
 
-## Development Roadmap
+The repository includes a reproducible intent evaluation runner designed to execute at least 25 supplied sample intents.
 
-1. Backend foundation, dataset integration, and authentication.
-2. Commerce APIs, shopping carts, and order lifecycle.
-3. MCP server and authenticated tools.
-4. AI ordering interface and server-side safety guardrails.
-5. Evaluation, documentation, and deployment.
+The evaluation records:
+
+- Number of attempted intents.
+- HTTP execution success and failure.
+- Tool execution counts.
+- Cached tool calls.
+- Average chat latency.
+- Forbidden order-tool execution.
+- Evaluation outcomes requiring semantic review.
+
+### Latest recorded evaluation
+
+| Metric | Result |
+|---|---:|
+| Intents attempted | 25 |
+| Chat requests completed | 25 |
+| Execution passed | 25 |
+| Execution failed | 0 |
+| Average actual tool calls | 1.36 |
+| Average chat latency | 5.1841 seconds |
+| AI cost | Unavailable |
+
+**Evaluation limitation:** The latest recorded run classified all 25 task results as INCONCLUSIVE because automated semantic task-success verification was not yet implemented. HTTP execution success must not be interpreted as proof that every expected outcome was satisfied.
+
+Gemini token usage was not exposed by the current evaluation runner, so AI cost is unavailable.
+
+Timestamped evaluation reports are retained under `evaluations/runs/`.
+
+## Deployment
+
+| Service | URL |
+|---|---|
+| Frontend | https://twiggy-genie-frontend-yyp8.onrender.com/ |
+| Backend | https://twiggy-genie-api-oxq8.onrender.com/ |
+| API documentation | https://twiggy-genie-api-oxq8.onrender.com/docs |
+| Health endpoint | https://twiggy-genie-api-oxq8.onrender.com/health |
+| MCP endpoint | https://twiggy-genie-api-oxq8.onrender.com/mcp |
+
+The backend health endpoint has been verified after deployment.
+
+## Feature Status
+
+| Feature | Status |
+|---|---|
+| Authentication and profiles | Implemented |
+| Restaurant discovery | Implemented |
+| Menu APIs | Implemented |
+| Cart management | Implemented |
+| Order lifecycle | Implemented |
+| MCP server and required tools | Implemented |
+| Gemini-powered agent | Implemented |
+| Dietary and allergen guardrails | Implemented |
+| Budget enforcement | Implemented |
+| Explicit order confirmation | Implemented |
+| Visible agent tool activity | Implemented |
+| Production deployment | Live |
+| Automated evaluation runner | Implemented |
+| Semantic evaluation classification | Pending completion |
+| External MCP client validation | Pending verification |
+| Streaming replies | Pending verification |
+| Preference memory | Not verified |
+| Live push order tracking | Not verified |
+
+## AI Usage Log
+
+AI tools were used as development assistance during implementation and debugging.
+
+The development process included:
+
+- Assistance with architecture planning and implementation.
+- Code generation and code review.
+- Debugging and regression analysis.
+- Test-case development.
+- Evaluation analysis.
+- Documentation preparation.
+
+Generated suggestions were reviewed, tested and integrated into the project. Application behaviour is validated through automated tests and production checks.
 
 ## Engineering Principles
 
-- Secure authentication and user-specific data isolation.
-- Strict validation of user inputs.
-- Server-side enforcement of dietary and allergen restrictions.
-- Explicit confirmation before order placement.
-- Modular and maintainable backend architecture.
-- Automated testing and continuous integration.
-- Clear documentation and meaningful Git commits.
+- Secure authentication.
+- Per-user data isolation.
+- Server-side validation.
+- Fail-closed dietary and allergen checks.
+- Explicit order confirmation.
+- Separation of commerce, MCP and agent responsibilities.
+- Preservation of the original supplied dataset.
+- Automated regression testing.
+- Reproducible evaluation.
+- No secrets committed to the repository.
 
-## License
+## Project Repository
 
-Developed as part of the AccioJob India AI Engineer Build Track.
+https://github.com/DHarikaRao/twiggy-genie
+
+Developed as part of the AccioJob India AI Engineer Build Track – Round 2.
