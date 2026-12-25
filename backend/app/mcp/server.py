@@ -1,4 +1,3 @@
-
 from contextvars import ContextVar
 from contextlib import contextmanager
 from typing import Optional
@@ -17,6 +16,7 @@ from app.routers import cart as cart_router
 from app.routers.cart import AddCartItemRequest
 from app.services import order_service
 from app.services.order_service import OrderServiceError
+from app.services.profile_normalizer import normalize_diet
 
 
 _authenticated_user_id: ContextVar[Optional[str]] = ContextVar(
@@ -32,7 +32,9 @@ mcp = FastMCP(
         "Search restaurants and menus, manage the authenticated user's cart, "
         "preview orders, place confirmed orders, and track or cancel orders. "
         "Always inspect the cart and preview an order before placing it. "
-        "Never attempt to bypass dietary, allergen, price, or confirmation rules."
+        "Never attempt to bypass dietary, allergen, price, or confirmation rules. "
+        "Jain is a dietary restriction, not a restaurant cuisine. "
+        "For Jain-profile users, rely on authenticated Jain-safe filtering."
     ),
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
@@ -166,13 +168,36 @@ def search_restaurants(
     limit: int = 20,
     offset: int = 0,
 ) -> dict:
-    """Search restaurants using city, cuisine, rating, dietary, price and ETA filters."""
+    """
+    Search restaurants using location, cuisine, rating, dietary,
+    price and ETA filters.
+
+    Jain is a dietary restriction, not a restaurant cuisine.
+    For Jain-profile users, cuisine="Jain" is ignored and the
+    authenticated backend applies Jain dietary safety filtering.
+    Other cuisine preferences remain active.
+    """
 
     try:
         with authenticated_database() as (db, user):
+
+            effective_cuisine = cuisine
+
+            try:
+                user_diet = normalize_diet(user.diet)
+            except ValueError:
+                user_diet = None
+
+            if (
+                user_diet == "jain"
+                and isinstance(cuisine, str)
+                and cuisine.strip().casefold() == "jain"
+            ):
+                effective_cuisine = None
+
             return catalog_router.search_restaurants(
                 city=city,
-                cuisine=cuisine,
+                cuisine=effective_cuisine,
                 q=q,
                 min_rating=min_rating,
                 min_spice=min_spice,
@@ -186,6 +211,7 @@ def search_restaurants(
                 db=db,
                 current_user=user,
             )
+
     except HTTPException as error:
         return _http_error(error)
 
