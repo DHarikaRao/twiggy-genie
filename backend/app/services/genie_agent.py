@@ -456,8 +456,36 @@ def _build_gemini_tools(mcp_tools: list) -> types.Tool:
 
         elif tool.name == "add_to_cart":
             description += (
-                " Use only after explicit user approval. Use the "
-                "exact dish_id returned by get_menu."
+                " Use only after explicit user approval to add a dish. "
+                "Use the exact dish_id returned by get_menu. "
+                "This adds the requested quantity to the cart; it does "
+                "not replace an existing item's quantity."
+            )
+
+        elif tool.name == "view_cart":
+            description += (
+                " Use before changing or removing an existing cart item. "
+                "Treat its returned item_id, dish details and quantity "
+                "as authoritative. Never invent an item_id."
+            )
+
+        elif tool.name == "update_cart_item":
+            description += (
+                " Use when the user asks to change or set the quantity "
+                "of an existing cart item. First call view_cart and use "
+                "the exact item_id returned for the matching dish. "
+                "The quantity parameter sets the exact new quantity; "
+                "it does not increment the existing quantity. "
+                "Do not use add_to_cart for quantity replacement. "
+                "Only act when the requested dish is unambiguous."
+            )
+
+        elif tool.name == "remove_cart_item":
+            description += (
+                " Use when the user explicitly asks to remove an "
+                "existing cart item. First call view_cart and use the "
+                "exact item_id returned for the matching dish. "
+                "Never invent an item_id or remove an ambiguous item."
             )
 
         declarations.append(

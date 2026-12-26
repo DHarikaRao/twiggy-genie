@@ -1080,3 +1080,38 @@ def test_quantity_followup_detector_recognizes_common_phrases():
     assert not genie_agent._is_ambiguous_quantity_followup(
         "show me two restaurants"
     )
+
+def test_gemini_cart_tool_descriptions_explain_exact_operations():
+    tool_names = [
+        "add_to_cart",
+        "view_cart",
+        "update_cart_item",
+        "remove_cart_item",
+    ]
+
+    mcp_tools = [
+        SimpleNamespace(
+            name=name,
+            description=f"{name} description",
+            inputSchema={
+                "type": "object",
+                "properties": {},
+            },
+        )
+        for name in tool_names
+    ]
+
+    gemini_tools = genie_agent._build_gemini_tools(mcp_tools)
+
+    declarations = gemini_tools.function_declarations
+    descriptions = {
+        declaration.name: declaration.description
+        for declaration in declarations
+    }
+
+    assert set(tool_names).issubset(descriptions)
+    assert "does not replace" in descriptions["add_to_cart"]
+    assert "authoritative" in descriptions["view_cart"]
+    assert "exact new quantity" in descriptions["update_cart_item"]
+    assert "Do not use add_to_cart" in descriptions["update_cart_item"]
+    assert "exact item_id" in descriptions["remove_cart_item"]
