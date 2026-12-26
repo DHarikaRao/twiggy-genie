@@ -947,6 +947,7 @@ async def run_genie_agent(
 
     actual_tool_calls = 0
     first_search_result = None
+    search_attempted = False
 
     try:
         async with streamablehttp_client(
@@ -1105,6 +1106,20 @@ async def run_genie_agent(
                             )
                             trace_status = "cached"
 
+                        elif (
+                            tool_name == "search_restaurants"
+                            and search_attempted
+                        ):
+                            tool_output = {
+                                "success": False,
+                                "error": (
+                                    "Restaurant search already attempted "
+                                    "in this message. Ask the user to "
+                                    "refine the request."
+                                ),
+                            }
+                            trace_status = "blocked"
+
                         else:
                             cache_key = _tool_cache_key(
                                 tool_name,
@@ -1134,6 +1149,8 @@ async def run_genie_agent(
 
                             else:
                                 actual_tool_calls += 1
+                                if tool_name == "search_restaurants":
+                                    search_attempted = True
 
                                 try:
                                     mcp_result = await session.call_tool(
