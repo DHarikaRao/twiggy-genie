@@ -75,7 +75,18 @@ function App() {
         },
         body: JSON.stringify({
           message: cleanMessage,
-          history: messages.slice(-12),
+          history: messages
+            .slice(-8)
+            .filter(
+              (item) =>
+                ['user', 'model'].includes(item.role) &&
+                typeof item.content === 'string' &&
+                item.content.trim().length > 0,
+            )
+            .map((item) => ({
+              role: item.role,
+              content: item.content.slice(-12000),
+            })),
         }),
       })
 
@@ -88,8 +99,24 @@ function App() {
           )
         }
 
+        const detail = data.detail
+        const detailMessage =
+          typeof detail === 'string'
+            ? detail
+            : Array.isArray(detail)
+              ? detail
+                  .map((item) =>
+                    typeof item === 'string'
+                      ? item
+                      : item?.msg || JSON.stringify(item),
+                  )
+                  .join('; ')
+              : detail && typeof detail === 'object'
+                ? detail.message || JSON.stringify(detail)
+                : ''
+
         throw new Error(
-          data.detail ||
+          detailMessage ||
             `The agent request failed (HTTP ${response.status}). Please try again.`,
         )
       }

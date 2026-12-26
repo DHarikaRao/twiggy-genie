@@ -20,7 +20,7 @@ bearer_scheme = HTTPBearer()
 
 class ChatMessage(BaseModel):
     role: Literal["user", "model"]
-    content: str = Field(min_length=1, max_length=4000)
+    content: str = Field(min_length=1, max_length=12000)
 
 
 class ChatRequest(BaseModel):
