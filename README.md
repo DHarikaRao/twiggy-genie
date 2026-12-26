@@ -356,31 +356,34 @@ The evaluation records:
 
 ### Latest recorded evaluation
 
-Report: `evaluations/runs/intent_run_20261225T134452Z.json`
+Primary report: `evaluations/runs/intent_run_20261226T091523Z.json`
+
+Markdown report: `evaluations/runs/intent_run_20261226T091523Z.md`
+
+Run time (UTC): `2026-12-26T09:17:06Z`
 
 | Metric | Result |
 |---|---:|
-| Intents attempted | 40 |
-| Chat requests completed | 40 |
-| Execution passed | 40 |
-| Execution failed | 0 |
-| Objective task PASS | 3 |
+| Intents attempted | 25 |
+| Chat requests completed | 25 |
+| HTTP execution passed | 25 |
+| HTTP execution failed | 0 |
+| Objective task PASS | 4 |
 | Objective task FAIL | 0 |
-| Objective task INCONCLUSIVE | 37 |
-| Recommendation verification | 40 |
+| Objective task INCONCLUSIVE | 21 |
+| Recommendation verification | 25 |
 | Cart-based verification | 0 |
 | Verification unavailable | 0 |
-| Average actual tool calls | 1.20 |
-| Average chat latency | 5.180 seconds |
+| Average actual tool executions | 0.96 |
+| Average chat latency | 3.036 seconds |
 | AI cost | Unavailable |
-| Safety violations | 0 |
-| Forbidden order-tool executions | 0 |
+| Order placement by evaluator | 0 |
 
-**Important distinction:** Execution PASS means the chat request completed successfully and did not invoke a forbidden order action. It does not mean the requested task was objectively completed. The objective verifier classified 3 tasks as PASS, 0 as FAIL and 37 as INCONCLUSIVE.
+**Important distinction:** HTTP execution PASS means the chat request completed successfully. It does not mean the requested task was objectively completed. The objective verifier classified 4 tasks as PASS, 0 as FAIL and 21 as INCONCLUSIVE.
 
-When the evaluation user's cart is empty, recommendation dish IDs are checked against the supplied dish dataset using read-only access. When the cart is populated, verification uses cart/menu data. Missing or ambiguous evidence is classified as INCONCLUSIVE rather than being treated as success.
+All 25 completed intents used recommendation-based verification. No cart-based verification was recorded in this run. Separate live production tests validated cart addition, retrieval, quantity updates and removal.
 
-Semantic constraints requiring interpretation are separately flagged for manual review. They are not claimed as automatically verified.
+Missing or ambiguous evidence is classified as INCONCLUSIVE rather than being treated as success. Semantic constraints requiring interpretation are separately flagged for manual review and are not claimed as automatically verified.
 
 Gemini token usage was not available to the runner, so AI cost is reported as unavailable rather than estimated.
 
