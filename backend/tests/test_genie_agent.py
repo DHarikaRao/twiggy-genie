@@ -600,10 +600,12 @@ def test_gemini_tools_include_profile_guidance_and_block_order_actions():
     gemini_tools = genie_agent._build_gemini_tools(mcp_tools)
 
     declarations = gemini_tools.function_declarations
+
     declaration_names = {
         declaration.name for declaration in declarations
     }
 
+    # Order placement and cancellation must remain unavailable to Gemini.
     assert declaration_names == {
         "search_restaurants",
         "get_menu",
@@ -619,6 +621,45 @@ def test_gemini_tools_include_profile_guidance_and_block_order_actions():
     assert "saved city" in search_declaration.description.lower()
     assert "dietary/allergen profile" in search_declaration.description.lower()
     assert "do not ask for a city" in search_declaration.description.lower()
+
+    # Verify authoritative dish-ID instructions reach Gemini.
+    menu_declaration = next(
+        declaration
+        for declaration in declarations
+        if declaration.name == "get_menu"
+    )
+
+    menu_description = menu_declaration.description.lower()
+
+    assert "authoritative dish id" in menu_description
+    assert "exact id" in menu_description
+    assert "never infer" in menu_description
+    assert "never" in menu_description and "invent" in menu_description
+    assert "duplicate dish names" in menu_description
+    assert "safe field" in menu_description
+    assert "explicitly true" in menu_description
+
+    # Verify cart instructions continue to require exact menu IDs.
+    cart_declaration = next(
+        declaration
+        for declaration in declarations
+        if declaration.name == "add_to_cart"
+    )
+
+    cart_description = cart_declaration.description.lower()
+
+    assert "explicit user approval" in cart_description
+    assert "exact dish_id returned by get_menu" in cart_description
+
+
+def test_system_instruction_requires_exact_ids_for_recommendations():
+    instruction = genie_agent.SYSTEM_INSTRUCTION.lower()
+
+    assert "recommendation response format" in instruction
+    assert "exact dataset dish id" in instruction
+    assert "never infer, substitute or invent an id" in instruction
+    assert "separate ids" in instruction
+    assert "backend safe field is true" in instruction
 
 
 def test_menu_formatter_enforces_restaurant_identity():

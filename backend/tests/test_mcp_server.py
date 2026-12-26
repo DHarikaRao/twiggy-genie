@@ -1,5 +1,10 @@
+
 from contextlib import contextmanager
 from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.mcp import server as mcp_server
 
@@ -65,3 +70,163 @@ def test_non_jain_user_keeps_jain_cuisine_filter(monkeypatch):
     )
 
     assert captured["cuisine"] == "Jain"
+
+
+def test_update_cart_item_sets_exact_quantity(monkeypatch):
+    user = SimpleNamespace(id="user-1")
+    db = object()
+    captured = {}
+
+    @contextmanager
+    def fake_authenticated_database():
+        yield db, user
+
+    def fake_update_cart_item(**kwargs):
+        captured.update(kwargs)
+        return {
+            "items": [
+                {
+                    "id": "item-1",
+                    "quantity": kwargs["payload"].quantity,
+                }
+            ],
+            "total_amount": 100,
+        }
+
+    monkeypatch.setattr(
+        mcp_server,
+        "authenticated_database",
+        fake_authenticated_database,
+    )
+    monkeypatch.setattr(
+        mcp_server.cart_router,
+        "update_cart_item",
+        fake_update_cart_item,
+    )
+
+    result = mcp_server.update_cart_item(
+        item_id="item-1",
+        quantity=1,
+    )
+
+    assert result["success"] is True
+    assert result["quantity_set_to"] == 1
+    assert result["cart"]["items"][0]["quantity"] == 1
+    assert captured["item_id"] == "item-1"
+    assert captured["payload"].quantity == 1
+    assert captured["db"] is db
+    assert captured["current_user"] is user
+
+
+def test_update_cart_item_rejects_invalid_quantity():
+    with pytest.raises(ValidationError):
+        mcp_server.update_cart_item(
+            item_id="item-1",
+            quantity=0,
+        )
+
+
+def test_update_cart_item_returns_ownership_error(monkeypatch):
+    user = SimpleNamespace(id="user-1")
+
+    @contextmanager
+    def fake_authenticated_database():
+        yield object(), user
+
+    def fake_update_cart_item(**kwargs):
+        raise HTTPException(
+            status_code=404,
+            detail="Cart item not found",
+        )
+
+    monkeypatch.setattr(
+        mcp_server,
+        "authenticated_database",
+        fake_authenticated_database,
+    )
+    monkeypatch.setattr(
+        mcp_server.cart_router,
+        "update_cart_item",
+        fake_update_cart_item,
+    )
+
+    result = mcp_server.update_cart_item(
+        item_id="another-users-item",
+        quantity=1,
+    )
+
+    assert result["success"] is False
+    assert result["status_code"] == 404
+    assert result["error"] == "Cart item not found"
+
+
+def test_remove_cart_item_delegates_to_authenticated_route(monkeypatch):
+    user = SimpleNamespace(id="user-1")
+    db = object()
+    captured = {}
+
+    @contextmanager
+    def fake_authenticated_database():
+        yield db, user
+
+    def fake_remove_cart_item(**kwargs):
+        captured.update(kwargs)
+        return {
+            "items": [],
+            "item_count": 0,
+            "total_amount": 0,
+        }
+
+    monkeypatch.setattr(
+        mcp_server,
+        "authenticated_database",
+        fake_authenticated_database,
+    )
+    monkeypatch.setattr(
+        mcp_server.cart_router,
+        "remove_cart_item",
+        fake_remove_cart_item,
+    )
+
+    result = mcp_server.remove_cart_item(
+        item_id="item-1",
+    )
+
+    assert result["success"] is True
+    assert result["cart"]["items"] == []
+    assert captured["item_id"] == "item-1"
+    assert captured["db"] is db
+    assert captured["current_user"] is user
+
+
+def test_remove_cart_item_returns_ownership_error(monkeypatch):
+    user = SimpleNamespace(id="user-1")
+
+    @contextmanager
+    def fake_authenticated_database():
+        yield object(), user
+
+    def fake_remove_cart_item(**kwargs):
+        raise HTTPException(
+            status_code=404,
+            detail="Cart item not found",
+        )
+
+    monkeypatch.setattr(
+        mcp_server,
+        "authenticated_database",
+        fake_authenticated_database,
+    )
+    monkeypatch.setattr(
+        mcp_server.cart_router,
+        "remove_cart_item",
+        fake_remove_cart_item,
+    )
+
+    result = mcp_server.remove_cart_item(
+        item_id="another-users-item",
+    )
+
+    assert result["success"] is False
+    assert result["status_code"] == 404
+    assert result["error"] == "Cart item not found"

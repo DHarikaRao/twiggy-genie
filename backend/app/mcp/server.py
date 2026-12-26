@@ -1,3 +1,4 @@
+
 from contextvars import ContextVar
 from contextlib import contextmanager
 from typing import Optional
@@ -13,7 +14,10 @@ from app.models import User
 from app.auth.security import decode_access_token
 from app.routers import catalog as catalog_router
 from app.routers import cart as cart_router
-from app.routers.cart import AddCartItemRequest
+from app.routers.cart import (
+    AddCartItemRequest,
+    UpdateCartItemRequest,
+)
 from app.services import order_service
 from app.services.order_service import OrderServiceError
 from app.services.profile_normalizer import normalize_diet
@@ -34,7 +38,13 @@ mcp = FastMCP(
         "Always inspect the cart and preview an order before placing it. "
         "Never attempt to bypass dietary, allergen, price, or confirmation rules. "
         "Jain is a dietary restriction, not a restaurant cuisine. "
-        "For Jain-profile users, rely on authenticated Jain-safe filtering."
+        "For Jain-profile users, rely on authenticated Jain-safe filtering. "
+        "When changing an existing cart item, use update_cart_item to SET "
+        "the exact quantity. Do not use add_to_cart to change an existing "
+        "quantity. Use view_cart first to obtain the exact item ID. "
+        "Before removing an item, identify it from view_cart and confirm "
+        "the intended item with the user when ambiguous. "
+        "Never place or cancel an order without explicit user confirmation."
     ),
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
@@ -253,7 +263,7 @@ def add_to_cart(dish_id: str, quantity: int = 1) -> dict:
 
 @mcp.tool()
 def view_cart() -> dict:
-    """View the authenticated user's current shopping cart."""
+    """View the authenticated user's current shopping cart and item IDs."""
 
     try:
         with authenticated_database() as (db, user):
@@ -261,6 +271,64 @@ def view_cart() -> dict:
                 db=db,
                 current_user=user,
             )
+    except HTTPException as error:
+        return _http_error(error)
+
+
+@mcp.tool()
+def update_cart_item(item_id: str, quantity: int) -> dict:
+    """
+    Set an existing cart item's quantity to an exact value from 1 to 99.
+
+    This replaces the quantity; it does not add to the current quantity.
+    Obtain item_id from view_cart. The authenticated backend verifies
+    ownership and revalidates dietary, allergen and catalog-price rules.
+    """
+
+    try:
+        payload = UpdateCartItemRequest(quantity=quantity)
+
+        with authenticated_database() as (db, user):
+            result = cart_router.update_cart_item(
+                item_id=item_id,
+                payload=payload,
+                db=db,
+                current_user=user,
+            )
+
+            return {
+                "success": True,
+                "message": "Cart item quantity updated.",
+                "quantity_set_to": quantity,
+                "cart": result,
+            }
+
+    except HTTPException as error:
+        return _http_error(error)
+
+
+@mcp.tool()
+def remove_cart_item(item_id: str) -> dict:
+    """
+    Remove one specific item from the authenticated user's cart.
+
+    Obtain item_id from view_cart. The backend verifies ownership.
+    """
+
+    try:
+        with authenticated_database() as (db, user):
+            result = cart_router.remove_cart_item(
+                item_id=item_id,
+                db=db,
+                current_user=user,
+            )
+
+            return {
+                "success": True,
+                "message": "Cart item removed.",
+                "cart": result,
+            }
+
     except HTTPException as error:
         return _http_error(error)
 
@@ -287,8 +355,12 @@ def place_order(
     """
     Place an order using a valid, unexpired confirmation ID from preview_order.
 
-    For orders above Rs. 2,000, confirm_high_value must also be true after
-    obtaining explicit confirmation from the user.
+    First show the complete preview to the user and obtain explicit
+    confirmation. Never call this tool merely because the user asked
+    to preview or review an order.
+
+    For orders above Rs. 2,000, confirm_high_value must also be true
+    after obtaining explicit confirmation from the user.
     """
 
     try:
@@ -320,7 +392,11 @@ def track_order(order_id: str) -> dict:
 
 @mcp.tool()
 def cancel_order(order_id: str) -> dict:
-    """Cancel an eligible order belonging to the authenticated user."""
+    """
+    Cancel an eligible order belonging to the authenticated user.
+
+    Obtain explicit user confirmation before calling this tool.
+    """
 
     try:
         with authenticated_database() as (db, user):
