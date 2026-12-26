@@ -50,9 +50,13 @@ mcp = FastMCP(
         enable_dns_rebinding_protection=True,
         allowed_hosts=[
             "twiggy-genie-api-oxq8.onrender.com",
+            "127.0.0.1:8000",
+            "localhost:8000",
         ],
         allowed_origins=[
             "https://twiggy-genie-api-oxq8.onrender.com",
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
         ],
     ),
 )

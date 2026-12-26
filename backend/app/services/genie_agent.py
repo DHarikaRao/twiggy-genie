@@ -2,6 +2,7 @@
 import asyncio
 import copy
 import json
+import logging
 import os
 import re
 from typing import Any
@@ -11,6 +12,9 @@ from google import genai
 from google.genai import types
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
+
+
+logger = logging.getLogger(__name__)
 
 
 BASE_DIR = os.path.dirname(
@@ -346,6 +350,20 @@ def _is_transient_gemini_error(error: Exception) -> bool:
     )
 
 
+def _get_error_status_code(error: Exception) -> Any:
+    """Extract a safe HTTP/API status code for diagnostics."""
+
+    status_code = (
+        getattr(error, "code", None)
+        or getattr(error, "status_code", None)
+    )
+
+    try:
+        return int(status_code) if status_code is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 async def _generate_gemini_response(
     client: Any,
     conversation: list,
@@ -369,6 +387,18 @@ async def _generate_gemini_response(
             should_retry = (
                 _is_transient_gemini_error(error)
                 and attempt < GEMINI_MAX_ATTEMPTS - 1
+            )
+
+            logger.warning(
+                (
+                    "Gemini generation attempt failed: "
+                    "attempt=%s/%s error_type=%s status_code=%s retry=%s"
+                ),
+                attempt + 1,
+                GEMINI_MAX_ATTEMPTS,
+                type(error).__name__,
+                _get_error_status_code(error),
+                should_retry,
             )
 
             if not should_retry:
@@ -916,7 +946,18 @@ async def run_genie_agent(
                             gemini_tool,
                         )
 
-                    except Exception:
+                    except Exception as error:
+                        logger.error(
+                            (
+                                "Gemini request could not be completed: "
+                                "error_type=%s status_code=%s "
+                                "tool_calls=%s"
+                            ),
+                            type(error).__name__,
+                            _get_error_status_code(error),
+                            actual_tool_calls,
+                        )
+
                         # Preserve authoritative menu data only when
                         # the user actually requested a menu display.
                         if (
@@ -1111,7 +1152,18 @@ async def run_genie_agent(
                                                 copy.deepcopy(tool_output)
                                             )
 
-                                except Exception:
+                                except Exception as error:
+                                    logger.error(
+                                        (
+                                            "MCP tool execution failed: "
+                                            "tool_name=%s error_type=%s "
+                                            "status_code=%s"
+                                        ),
+                                        tool_name,
+                                        type(error).__name__,
+                                        _get_error_status_code(error),
+                                    )
+
                                     tool_output = {
                                         "error": (
                                             "The requested tool operation "
@@ -1161,6 +1213,7 @@ async def run_genie_agent(
                             )
 
                         tool_trace.append(trace_entry)
+
                         if (
                             tool_name == "view_cart"
                             and trace_status == "success"
