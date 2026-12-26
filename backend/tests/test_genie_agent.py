@@ -690,6 +690,52 @@ def test_menu_formatter_enforces_restaurant_identity():
     assert "won't substitute" in reply.lower()
 
 
+def test_menu_formatter_matches_restaurant_with_city_suffix():
+    menu_results = [
+        {
+            "restaurant": {
+                "id": "R058",
+                "name": "Dosa Darbar 58",
+                "city": "Hyderabad",
+            },
+            "menu": [
+                {
+                    "id": "D1438",
+                    "name": "Idli Sambar (Large)",
+                    "price": 272,
+                    "safe": True,
+                    "veg_type": "veg",
+                    "jain_friendly": True,
+                    "allergens": [],
+                }
+            ],
+        }
+    ]
+
+    message = (
+        "Show me the vegetarian menu at "
+        "Dosa Darbar 58 in Hyderabad. "
+        "Include dish names, prices, and Jain-friendly status."
+    )
+
+    assert (
+        genie_agent._extract_requested_restaurant(message)
+        == "Dosa Darbar 58"
+    )
+
+    reply = genie_agent._format_menu_results(
+        menu_results,
+        message=message,
+    )
+
+    assert "Menu options at Dosa Darbar 58" in reply
+    assert "Idli Sambar (Large)" in reply
+    assert "Dish ID: D1438" in reply
+    assert f"Price: {chr(0x20B9)}272" in reply
+    assert "Jain-friendly: Yes" in reply
+    assert "couldn't retrieve" not in reply.lower()
+
+
 def test_menu_formatter_applies_strict_price_and_vegetarian_filters():
     menu_results = [
         {

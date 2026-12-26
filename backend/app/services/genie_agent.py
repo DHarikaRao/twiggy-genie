@@ -573,6 +573,13 @@ def _extract_requested_restaurant(message: str) -> str | None:
 
     name = match.group(1).strip()
 
+    # Remove only a recognized city suffix from the requested restaurant.
+    name = re.sub(
+        r"\s+in\s+(?:Bengaluru|Chennai|Delhi|Hyderabad|Mumbai|Pune)\s*$",
+        "",
+        name,
+        flags=re.IGNORECASE,
+    ).strip()
     boundaries = (
         "less than",
         "cheaper than",
