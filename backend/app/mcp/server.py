@@ -29,6 +29,18 @@ _authenticated_user_id: ContextVar[Optional[str]] = ContextVar(
 )
 
 
+SUPPORTED_CUISINES = {
+    "biryani": "Biryani",
+    "chinese": "Chinese",
+    "desserts": "Desserts",
+    "healthy": "Healthy",
+    "north indian": "North Indian",
+    "seafood": "Seafood",
+    "south indian": "South Indian",
+    "street food": "Street Food",
+}
+
+
 mcp = FastMCP(
     name="Twiggy Genie",
     instructions=(
@@ -186,20 +198,26 @@ def search_restaurants(
     Search restaurants using location, cuisine, rating, dietary,
     price and ETA filters.
 
+    Only supported dataset cuisine categories are passed as cuisine
+    filters. Unknown values such as meal names or dietary restrictions
+    are ignored as cuisine filters.
+
     Jain is a dietary restriction, not a restaurant cuisine.
-    For Jain-profile users, cuisine="Jain" is ignored and the
-    authenticated backend applies Jain dietary safety filtering.
-    Other cuisine preferences remain active.
+    The authenticated backend applies Jain dietary safety filtering.
     """
 
     try:
         with authenticated_database() as (db, user):
 
-            effective_cuisine = cuisine
+            effective_cuisine = None
+
+            if isinstance(cuisine, str):
+                cuisine_key = cuisine.strip().casefold()
+                effective_cuisine = SUPPORTED_CUISINES.get(cuisine_key)
 
             try:
                 user_diet = normalize_diet(user.diet)
-            except ValueError:
+            except (ValueError, AttributeError, TypeError):
                 user_diet = None
 
             if (

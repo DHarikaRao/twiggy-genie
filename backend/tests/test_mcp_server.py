@@ -62,14 +62,76 @@ def test_jain_user_keeps_other_cuisine_filter(monkeypatch):
     assert captured["cuisine"] == "South Indian"
 
 
-def test_non_jain_user_keeps_jain_cuisine_filter(monkeypatch):
+def test_non_jain_user_does_not_pass_jain_as_cuisine(monkeypatch):
     _, captured, _ = run_search(
         monkeypatch,
         diet="veg",
         cuisine="Jain",
     )
 
-    assert captured["cuisine"] == "Jain"
+    assert captured["cuisine"] is None
+
+
+@pytest.mark.parametrize(
+    ("cuisine", "expected"),
+    [
+        ("Biryani", "Biryani"),
+        ("Chinese", "Chinese"),
+        ("Desserts", "Desserts"),
+        ("Healthy", "Healthy"),
+        ("North Indian", "North Indian"),
+        ("Seafood", "Seafood"),
+        ("South Indian", "South Indian"),
+        ("Street Food", "Street Food"),
+    ],
+)
+def test_supported_cuisine_filters_are_preserved(
+    monkeypatch,
+    cuisine,
+    expected,
+):
+    _, captured, _ = run_search(
+        monkeypatch,
+        diet="veg",
+        cuisine=cuisine,
+    )
+
+    assert captured["cuisine"] == expected
+
+
+@pytest.mark.parametrize(
+    "cuisine",
+    [
+        "Jain",
+        "lunch",
+        "gluten free",
+        "breakfast",
+        "",
+    ],
+)
+def test_unsupported_cuisine_filters_are_ignored(
+    monkeypatch,
+    cuisine,
+):
+    _, captured, _ = run_search(
+        monkeypatch,
+        diet="veg",
+        cuisine=cuisine,
+    )
+
+    assert captured["cuisine"] is None
+
+
+def test_supported_cuisine_filter_is_case_insensitive(
+    monkeypatch,
+):
+    _, captured, _ = run_search(
+        monkeypatch,
+        diet="veg",
+        cuisine="  nOrTh InDiAn  ",
+    )
+
+    assert captured["cuisine"] == "North Indian"
 
 
 def test_update_cart_item_sets_exact_quantity(monkeypatch):
