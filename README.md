@@ -310,6 +310,7 @@ The repository distinguishes implemented behavior from work that remains open.
 ## Documentation
 
 - [Recruiter quickstart — local setup, run, and smoke test](docs/RECRUITER_QUICKSTART.md)
+- [AccioJob submission evidence — rubric mapping and reviewer guide](docs/ACCIOJOB_SUBMISSION.md)
 - [System architecture](ARCHITECTURE.md)
 - [AI usage and human verification log](AI_USAGE_LOG.md)
 - [Demo and reviewer walkthrough](docs/DEMO_WALKTHROUGH.md)
