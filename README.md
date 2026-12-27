@@ -22,6 +22,7 @@
   <img alt="Gemini" src="https://img.shields.io/badge/AI-Google%20Gemini-4285F4?logo=googlegemini&logoColor=white" />
   <img alt="MCP" src="https://img.shields.io/badge/Protocol-MCP-6E56CF" />
   <img alt="Tests" src="https://img.shields.io/badge/Backend%20tests-240%20passed-success" />
+  <a href="https://github.com/DHarikaRao/twiggy-genie/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/DHarikaRao/twiggy-genie/actions/workflows/ci.yml/badge.svg?branch=main" /></a>
   <img alt="Deployment" src="https://img.shields.io/badge/Deployment-Render-46E3B7" />
 </p>
 
@@ -289,7 +290,8 @@ npm run build
 │   └── package-lock.json
 ├── scripts/               # Evaluation and project scripts
 ├── docs/
-│   └── DEMO_WALKTHROUGH.md
+│   ├── DEMO_WALKTHROUGH.md
+│   └── RECRUITER_QUICKSTART.md
 ├── ARCHITECTURE.md
 ├── AI_USAGE_LOG.md
 └── README.md
