@@ -63,6 +63,7 @@ In `backend/.env`, set:
 - `GEMINI_API_KEY`: your own Google Gemini API key.
 - `JWT_SECRET_KEY`: a private random secret of at least 32 characters.
 - `DATABASE_URL`: leave blank to use local SQLite.
+- `MCP_SERVER_URL=http://127.0.0.1:8000/mcp`: point the local agent to the local MCP server instead of the hosted endpoint.
 - `SEED_ON_STARTUP=1`: seed the local database from the supplied dataset.
 - `CORS_ORIGINS`: keep the local Vite origins shown in the example unless you change the frontend host.
 
