@@ -48,6 +48,22 @@ The same commerce capabilities are available to the web experience and external 
 
 > The deployed services may take a short time to wake up on a free hosting tier. The health endpoint is the quickest way to check backend availability.
 
+## Live demo access — evaluation token
+
+The hosted web app uses an evaluation access token before enabling AI chat. This is intentional: the frontend does not create a token automatically, and reviewers can generate their own token through the backend API.
+
+1. Open the [interactive API docs](https://twiggy-genie-api-oxq8.onrender.com/docs).
+2. Find **POST `/api/eval/token`**, expand it, and select **Try it out**.
+3. Review the request schema shown by Swagger. Enter any required values and select **Execute**. Do not use or share another person's token.
+4. In the response, copy the evaluation token returned by the API.
+5. Open the [live Twiggy Genie app](https://twiggy-genie-frontend-yyp8.onrender.com/), paste the token into **Evaluation Access Token**, and start chatting.
+
+**Session behavior:** the frontend keeps the evaluation token only in the current browser session; it is not saved to local storage. You may need to enter a token again after opening a fresh browser session or a new private/incognito session. This is expected behavior, not a request to create a new token for every chat message. The same active session should send the token with chat requests automatically.
+
+**Expiry:** evaluation tokens expire after 14 days. If a reviewer needs access beyond that period, generate a new token using the same API endpoint. Never commit a generated token, put it in this README, or include it in a public screenshot or submission.
+
+If token generation fails, check that the backend is awake using the [health endpoint](https://twiggy-genie-api-oxq8.onrender.com/health), then retry the API request.
+
 ## Product capabilities
 
 ### Conversational discovery
