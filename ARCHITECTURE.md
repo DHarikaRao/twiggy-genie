@@ -211,7 +211,7 @@ The MCP server uses the official MCP Python SDK and exposes a Streamable HTTP in
 
 ### 5.1 MCP Tools
 
-The server exposes the eight required tools:
+The server exposes the 10 tools:
 
 | Tool | Responsibility |
 |---|---|
@@ -219,6 +219,8 @@ The server exposes the eight required tools:
 | `get_menu` | Retrieve a restaurant's menu |
 | `add_to_cart` | Add a dish to the authenticated user's cart |
 | `view_cart` | Retrieve the authenticated user's cart |
+| `update_cart_item` | Update a cart item's quantity |
+| `remove_cart_item` | Remove an item from the cart |
 | `preview_order` | Validate and preview the current cart |
 | `place_order` | Place an order using a valid confirmation |
 | `track_order` | Retrieve an order's status |
@@ -500,7 +502,7 @@ The backend uses:
 - HTTPX
 - Isolated in-memory SQLite databases for tests
 
-The test suite covers authentication, profile normalization, restaurant discovery, dietary and allergen guardrails, cart operations, order lifecycle, MCP behaviour and agent behaviour.
+The test suite covers authentication, profile normalization, restaurant discovery, dietary and allergen guardrails, cart operations, order lifecycle, MCP behaviour, agent behaviour, and closed-restaurant order-placement regression coverage.
 
 Run tests from the backend directory:
 
@@ -508,9 +510,9 @@ Run tests from the backend directory:
 python -m pytest -v
 ```
 
-Latest verified full-suite result:
+Latest verified full-suite result on 27 December 2026:
 
-`214 passed`
+`240 passed`
 
 Frontend verification:
 
