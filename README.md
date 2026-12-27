@@ -10,6 +10,7 @@
   <a href="https://twiggy-genie-frontend-yyp8.onrender.com/"><strong>Live application</strong></a> ·
   <a href="https://twiggy-genie-api-oxq8.onrender.com/docs">API reference</a> ·
   <a href="https://twiggy-genie-api-oxq8.onrender.com/health">Service health</a> ·
+  <a href="docs/RECRUITER_QUICKSTART.md">Recruiter quickstart</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
   <a href="AI_USAGE_LOG.md">AI usage log</a>
 </p>
@@ -306,6 +307,7 @@ The repository distinguishes implemented behavior from work that remains open.
 
 ## Documentation
 
+- [Recruiter quickstart — local setup, run, and smoke test](docs/RECRUITER_QUICKSTART.md)
 - [System architecture](ARCHITECTURE.md)
 - [AI usage and human verification log](AI_USAGE_LOG.md)
 - [Demo and reviewer walkthrough](docs/DEMO_WALKTHROUGH.md)
