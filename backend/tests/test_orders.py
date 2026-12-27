@@ -506,3 +506,38 @@ def test_normal_order_does_not_require_high_value_confirmation(
 
     assert response.status_code == 201, response.text
     assert response.json()["total_amount"] == 180
+
+
+def test_place_order_rejects_restaurant_closed_after_preview(
+    client,
+    db_session,
+):
+    headers, confirmation_id = prepare_order(
+        client,
+        db_session,
+    )
+
+    restaurant = db_session.query(Restaurant).filter(
+        Restaurant.id == "ORDER_REST_1"
+    ).first()
+
+    assert restaurant is not None
+    restaurant.is_open = False
+    db_session.commit()
+
+    response = place_order(
+        client,
+        headers,
+        confirmation_id,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "RESTAURANT_CLOSED"
+
+    confirmation = db_session.query(
+        OrderConfirmation
+    ).filter(
+        OrderConfirmation.id == confirmation_id
+    ).first()
+
+    assert confirmation.used_at is None
