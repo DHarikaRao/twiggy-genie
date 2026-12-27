@@ -151,7 +151,7 @@ npm run build
 Recorded verification for the submitted codebase:
 
 - Backend: **240 tests passed** in the latest full-suite run recorded on 27 December 2026.
-- GitHub Actions: the latest recorded CI run on the public `main` commit completed successfully.
+- GitHub Actions workflows are configured to run backend tests and frontend lint/build checks on the `main` branch.
 - 40-intent evaluation: 40 chat requests completed; objective results were **3 PASS, 0 FAIL, 37 INCONCLUSIVE**. HTTP completion is not the same as objective task success.
 - The evaluation runner does not place or cancel real orders.
 
