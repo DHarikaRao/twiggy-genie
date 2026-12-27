@@ -108,7 +108,21 @@ VITE_API_BASE_URL=http://127.0.0.1:8000 npm run dev
 
 Open the local URL printed by Vite (normally http://localhost:5173).
 
-## 6. Recommended reviewer smoke test
+## 6. Access the hosted demo
+
+The hosted frontend is protected by an evaluation access token. A reviewer can generate their own token; no developer-provided secret is required.
+
+1. Open the hosted [Swagger API docs](https://twiggy-genie-api-oxq8.onrender.com/docs).
+2. Locate **POST `/api/eval/token`**, expand it, and select **Try it out**.
+3. Follow the request schema displayed by Swagger, fill any required fields, and select **Execute**.
+4. Copy the evaluation token returned in the response.
+5. Open the [hosted frontend](https://twiggy-genie-frontend-yyp8.onrender.com/), paste the token into **Evaluation Access Token**, and begin chatting.
+
+The frontend keeps this token in the current browser session only; it is not persisted to local storage. A fresh browser/private session may therefore ask for a token again. You should not need to paste it for every message within the same active session. Evaluation tokens expire after 14 days; generate a replacement through the same endpoint when needed. Keep tokens private and do not commit them or include them in screenshots.
+
+If the API docs do not load immediately, check [backend health](https://twiggy-genie-api-oxq8.onrender.com/health) and allow the hosted service time to wake.
+
+## 7. Recommended reviewer smoke test
 
 Use the web application and try these prompts in order:
 
@@ -124,7 +138,7 @@ For a safe demonstration, stop at the preview. **Do not confirm or place a real 
 
 The backend remains authoritative for authenticated user identity, dish IDs, prices, dietary/allergen checks, cart ownership, budget validation, restaurant availability, and order confirmation.
 
-## 7. Run automated checks
+## 8. Run automated checks
 
 From the repository root:
 
@@ -158,7 +172,7 @@ Recorded verification for the submitted codebase:
 
 Evaluation evidence is under `evaluations/runs/`; see the JSON and Markdown report linked from the main README.
 
-## 8. MCP inspection
+## 9. MCP inspection
 
 The local MCP endpoint is `http://127.0.0.1:8000/mcp`. The server exposes 10 typed tools:
 
@@ -175,7 +189,7 @@ The local MCP endpoint is `http://127.0.0.1:8000/mcp`. The server exposes 10 typ
 
 MCP calls require a valid bearer token. Use the application's signup/login flow or the documented evaluation-token endpoint to obtain a token for authorized testing. Do not paste a real token into a public issue, README, recording, or submission form. Do not treat opening `/mcp` in an ordinary browser tab as a complete MCP client test.
 
-## 9. Hosted links and troubleshooting
+## 10. Hosted links and troubleshooting
 
 - Live frontend: https://twiggy-genie-frontend-yyp8.onrender.com/
 - Backend health: https://twiggy-genie-api-oxq8.onrender.com/health
@@ -192,7 +206,7 @@ Common local issues:
 - **Agent reports an AI service error:** check that `GEMINI_API_KEY` is valid and that the key has access to the configured model.
 - **Missing Python imports:** activate the virtual environment and reinstall `backend/requirements.txt`.
 
-## 10. Further documentation
+## 11. Further documentation
 
 - [Project overview and evaluation results](../README.md)
 - [System architecture](../ARCHITECTURE.md)
